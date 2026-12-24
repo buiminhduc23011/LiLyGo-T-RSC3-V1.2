@@ -444,6 +444,9 @@
         border: 1px solid var(--line);
       }
       #outputs article,
+      #deviceForm {
+        margin-top: 14px;
+      }
       #plc article {
         margin-bottom: 16px;
       }
@@ -733,76 +736,92 @@
         <fieldset id="controls" disabled>
           <section id="plc" hidden>
             <article>
-              <h2>Nguồn dữ liệu</h2>
+              <h2>Quét Modbus</h2>
               <div class="fields wide">
-                <label
-                  >Giao thức<select id="source">
-                    <option value="0">Dừng đọc</option>
-                    <option value="1">Modbus TCP</option>
-                    <option value="2">RTU · RS232</option>
-                    <option value="3">RTU · RS485</option>
-                  </select></label
-                >
-                <label id="hostField"
-                  >IP của PLC<input id="plcHost" placeholder="192.168.1.10" maxlength="15"
-                /></label>
-                <label id="portField">Cổng PLC<input id="plcPort" type="number" /></label>
+                <label>Trạng thái<select id="enabled"><option value="0">Dừng đọc</option><option value="1">Đọc các thiết bị</option></select></label>
                 <label>Chu kỳ quét (ms)<input id="interval" type="number" /></label>
-                <label id="timeoutField">Chờ TCP (ms)<input id="timeout" type="number" /></label>
+                <label>Chờ TCP (ms)<input id="timeout" type="number" /></label>
               </div>
-              <p id="plcHint"></p>
+              <p id="count"></p>
             </article>
-            <div class="row section">
-              <h2>Thanh ghi <small id="count"></small></h2>
-              <div class="actions">
-                <button type="button" id="exportPoints">Xuất CSV</button>
-                <button type="button" id="importPoints">Nhập CSV</button>
-                <input id="csvFile" type="file" accept=".csv" hidden />
-                <button id="sortPoints" type="button">Sắp theo địa chỉ</button>
-                <button type="button" class="primary" id="add">+ Thêm điểm đọc</button>
+            <article>
+              <div class="row">
+                <h2>Thiết bị Modbus</h2>
+                <div class="actions">
+                  <button type="button" id="removeDevice">Xóa thiết bị</button>
+                  <button type="button" class="primary" id="newDevice">+ Thêm thiết bị</button>
+                </div>
               </div>
-            </div>
-            <details class="bulk">
-              <summary>Thêm hàng loạt theo dòng cuối</summary>
-              <div class="fields wide">
-                <label>Tiền tố tên<input id="prefix" value="tag" maxlength="18" /></label>
-                <label>Số điểm thêm<input id="amount" type="number" value="10" min="1" max="128" /></label>
-                <label>Offset đầu<input id="startAt" type="number" placeholder="Tự nối tiếp" /></label>
-                <label>Bước địa chỉ<input id="stride" type="number" placeholder="Theo kiểu dữ liệu" /></label>
+              <p id="noDevices">Thêm thiết bị, chọn kết nối và Unit ID rồi tạo các thanh ghi cần đọc.</p>
+              <div id="deviceForm" hidden>
+                <label>Thiết bị đang chỉnh<select id="deviceList"></select></label>
+                <div class="fields wide">
+                  <label>Tên thiết bị<input id="deviceName" maxlength="16" /></label>
+                  <label>Kết nối<select id="source">
+                    <option value="1">Modbus TCP · Wi-Fi</option>
+                    <option value="3">Modbus RTU · RS485</option>
+                    <option value="2">Modbus RTU · RS232</option>
+                  </select></label>
+                  <label>Unit ID<input id="unit" type="number" min="1" max="247" /></label>
+                  <label id="hostField">IP của PLC<input id="plcHost" placeholder="192.168.1.10" maxlength="15" /></label>
+                  <label id="portField">Cổng PLC<input id="plcPort" type="number" /></label>
+                </div>
+                <p id="plcHint"></p>
+                <button type="button" id="assignBus" hidden></button>
               </div>
+            </article>
+            <div id="registerEditor" hidden>
+              <div class="row section">
+                <h2>Thanh ghi <small id="localCount"></small></h2>
+                <div class="actions">
+                  <button type="button" id="exportPoints">Xuất CSV</button>
+                  <button type="button" id="importPoints">Nhập CSV</button>
+                  <input id="csvFile" type="file" accept=".csv" hidden />
+                  <button id="sortPoints" type="button">Sắp theo địa chỉ</button>
+                  <button type="button" class="primary" id="add">+ Thêm điểm đọc</button>
+                </div>
+              </div>
+              <details class="bulk">
+                <summary>Thêm hàng loạt theo dòng cuối</summary>
+                <div class="fields wide">
+                  <label>Tiền tố tên<input id="prefix" value="tag" maxlength="18" /></label>
+                  <label>Số điểm thêm<input id="amount" type="number" value="10" min="1" max="128" /></label>
+                  <label>Offset đầu<input id="startAt" type="number" placeholder="Tự nối tiếp" /></label>
+                  <label>Bước địa chỉ<input id="stride" type="number" placeholder="Theo kiểu dữ liệu" /></label>
+                </div>
+                <p>
+                  Dùng hàm, kiểu, độ dài và hệ số của dòng cuối. Bảng trống dùng FC03, UInt16.
+                </p>
+                <button type="button" id="generate">Tạo dãy</button>
+              </details>
               <p>
-                Dùng Unit ID, hàm, kiểu, độ dài và hệ số của dòng cuối. Bảng trống dùng Unit 1, FC03, UInt16.
+                Chuỗi và HEX nhập độ dài theo byte. Bit nhập vị trí 0–15. Chọn AB hoặc BA để đổi thứ tự byte
+                trong mỗi thanh ghi.
               </p>
-              <button type="button" id="generate">Tạo dãy</button>
-            </details>
-            <p>
-              Chuỗi và HEX nhập độ dài theo byte. Bit nhập vị trí 0–15. Chọn AB hoặc BA để đổi thứ tự byte
-              trong mỗi thanh ghi.
-            </p>
-            <p>
-              Offset tính từ 0. Ví dụ Holding Register 40001 tương ứng FC03, offset 0. Giá trị gửi = số đọc ×
-              hệ số + độ lệch.
-            </p>
-            <div class="scroll">
-              <table id="points">
-                <thead>
-                  <tr>
-                    <th>Tên trường</th>
-                    <th>Unit ID</th>
-                    <th>Hàm</th>
-                    <th>Offset</th>
-                    <th>Kiểu</th>
-                    <th>Thứ tự</th>
-                    <th>Hệ số</th>
-                    <th>Độ lệch</th>
-                    <th>Byte / bit</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody></tbody>
-              </table>
+              <p>
+                Offset tính từ 0. Ví dụ Holding Register 40001 tương ứng FC03, offset 0. Giá trị gửi = số đọc ×
+                hệ số + độ lệch.
+              </p>
+              <div class="scroll">
+                <table id="points">
+                  <thead>
+                    <tr>
+                      <th>Tên trường</th>
+                      <th>Hàm</th>
+                      <th>Offset</th>
+                      <th>Kiểu</th>
+                      <th>Thứ tự</th>
+                      <th>Hệ số</th>
+                      <th>Độ lệch</th>
+                      <th>Byte / bit</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+              <p id="empty">Chưa có điểm đọc. Thêm thanh ghi theo tài liệu PLC.</p>
             </div>
-            <p id="empty">Chưa có điểm đọc. Thêm thanh ghi theo tài liệu PLC.</p>
             <div class="row section">
               <h2>Dữ liệu đang chạy</h2>
               <small id="blocks"></small>
@@ -812,6 +831,7 @@
                 <thead>
                   <tr>
                     <th>Tên trường</th>
+                    <th>Thiết bị</th>
                     <th>Unit ID</th>
                     <th>FC</th>
                     <th>Offset</th>
@@ -830,7 +850,7 @@
                 <small id="cycle"></small>
               </div>
               <div class="fields">
-                <label>Mã thiết bị<input id="device" maxlength="24" /></label
+                <label>Mã gateway<input id="device" maxlength="24" /></label
                 ><label>Tên nhóm dữ liệu<input id="group" maxlength="24" /></label>
                 <label class="full"
                   >Cấu trúc bản tin<select id="format">
@@ -1314,7 +1334,7 @@
           $("password").focus();
         }
       };
-      const pointFields = ["key", "unit", "fc", "offset", "type", "order", "scale", "bias", "size"];
+      const pointFields = ["key", "fc", "offset", "type", "order", "scale", "bias", "size"];
       const typeNames = [
         "UInt16",
         "Int16",
@@ -1337,7 +1357,7 @@
       ];
       const header = pointFields.join(",");
       $("exportPoints").onclick = () => {
-        const points = readPlc().points;
+        const points = readRows();
         if (points.some((p) => !/^[A-Za-z0-9_.-]+$/.test(p.key) || Object.values(p).includes(null)))
           return say("Kiểm tra tên trường và các ô trống trước khi xuất.");
         const lines = points.map((p) =>
@@ -1367,7 +1387,7 @@
             const fail = () => {
               throw Error("Kiểm tra dòng CSV " + (i + 2) + ".");
             };
-            if (cells.length !== 9 || cells.some((v) => !v)) fail();
+            if (cells.length !== pointFields.length || cells.some((v) => !v)) fail();
             const p = Object.fromEntries(
               pointFields.map((k, j) => [
                 k,
@@ -1380,7 +1400,6 @@
               seen.has(p.key) ||
               p.type < 0 ||
               !range(p.fc, 1, 4) ||
-              !range(p.unit, 1, 247) ||
               !range(p.offset, 0, 65536 - words(p)) ||
               !range(p.order, 0, p.type >= 13 || words(p) === 1 ? 1 : 3) ||
               (p.fc < 3 && (p.type || p.order)) ||
@@ -1397,7 +1416,7 @@
             seen.add(p.key);
             return p;
           });
-          if (points.reduce((n, p) => n + words(p), 0) > maxWords) throw Error("Vượt 2.048 thanh ghi.");
+          if (exceedsCapacity(points)) throw Error("Tổng vượt 128 điểm hoặc 2.048 thanh ghi.");
           if (tbody.rows.length && !confirm("Thay bảng đang chỉnh bằng " + points.length + " dòng từ CSV?"))
             return;
           updateRows(points);
@@ -1414,17 +1433,21 @@
         if (p.type >= 5 && p.type <= 7) return 4;
         return [2, 3, 4, 12].includes(p.type) ? 2 : 1;
       }
+      function exceedsCapacity(points) {
+        const all = drafts.flatMap((d, i) => i === selected ? points : d.points);
+        return all.length > maxPoints || all.reduce((sum, p) => sum + words(p), 0) > maxWords;
+      }
       function updateRows(points) {
         tbody.replaceChildren();
         points.forEach(addPoint);
         dirty();
       }
       $("sortPoints").onclick = () =>
-        updateRows(readPlc().points.sort((a, b) => a.unit - b.unit || a.fc - b.fc || a.offset - b.offset));
+        updateRows(readRows().sort((a, b) => a.fc - b.fc || a.offset - b.offset));
       $("generate").onclick = () => {
-        const points = readPlc().points;
+        const points = readRows();
         const last = points.at(-1),
-          template = last || { unit: 1, fc: 3, offset: 0, type: 0, order: 0, size: 0, scale: 1, bias: 0 };
+          template = last || { fc: 3, offset: 0, type: 0, order: 0, size: 0, scale: 1, bias: 0 };
         const start =
           $("startAt").value === "" ? (last ? last.offset + words(last) : 0) : +$("startAt").value;
         const step = $("stride").value === "" ? words(template) : +$("stride").value;
@@ -1433,15 +1456,14 @@
         if (
           !/^[A-Za-z0-9_.-]+$/.test(prefix) ||
           ![start, step, n].every(Number.isInteger) ||
-          n < 1 ||
+          n < 1 || n > maxPoints ||
           step < 1 ||
           start < 0 ||
           start + (n - 1) * step + words(template) > 65536
         )
           return say("Kiểm tra tiền tố, số lượng và dải địa chỉ.");
         if (
-          points.length + n > maxPoints ||
-          points.reduce((sum, p) => sum + words(p), 0) + words(template) * n > maxWords
+          exceedsCapacity([...points, ...Array.from({ length: n }, () => template)])
         )
           return say("Dãy vượt 128 điểm hoặc 2.048 thanh ghi.");
         const keys = new Set(points.map((p) => p.key));
@@ -1457,8 +1479,7 @@
 
       const plcNumbers = [
         "format",
-        "source",
-        "port",
+        "enabled",
         "interval",
         "timeout",
         "mqtt",
@@ -1469,11 +1490,11 @@
         "opc",
         "opc_port",
       ];
-      const plcStrings = ["host", "device", "group", "broker", "topic", "user", "socket_url", "event"];
+      const plcStrings = ["device", "group", "broker", "topic", "user", "socket_url", "event"];
       const defaults = {
         format: 0,
-        source: 0,
-        port: 502,
+        enabled: 0,
+        devices: [],
         interval: 2000,
         timeout: 1000,
         mqtt: 0,
@@ -1483,7 +1504,6 @@
         socketio: 0,
         opc: 0,
         opc_port: 4840,
-        host: "",
         device: "PLC01",
         group: "data",
         broker: "",
@@ -1493,17 +1513,77 @@
         event: "telemetry",
         points: [],
       };
-      const plcInput = (k) => $({ host: "plcHost", port: "plcPort" }[k] || k);
       const tbody = $("points").tBodies[0];
       let basePlc = "";
       function readPlc() {
         const c = {};
-        for (const k of plcNumbers) c[k] = plcInput(k).value === "" ? null : +plcInput(k).value;
-        for (const k of plcStrings) c[k] = plcInput(k).value.trim();
+        for (const k of plcNumbers) c[k] = $(k).value === "" ? null : +$(k).value;
+        for (const k of plcStrings) c[k] = $(k).value.trim();
         c.password = $("mqttPass").value;
         c.token = $("token").value;
         c.clearPassword = $("clearPassword").value === "1";
-        c.points = [...tbody.rows].map((row) =>
+        captureDevice();
+        c.devices = drafts.map(({ points, ...device }) => device);
+        c.points = drafts.flatMap((d, owner) => d.points.map((p) => ({ ...p, owner })));
+        return c;
+      }
+      let drafts = [], selected = -1;
+      function captureDevice() {
+        if (selected < 0) return;
+        drafts[selected] = {
+          name: $("deviceName").value.trim(), source: +$("source").value, unit: +$("unit").value,
+          host: $("plcHost").value.trim(), port: +$("plcPort").value, points: readRows(),
+        };
+      }
+      function selectDevice(i) {
+        selected = i;
+        const d = drafts[i];
+        $("deviceForm").hidden = $("registerEditor").hidden = $("removeDevice").hidden = !d;
+        $("noDevices").hidden = !!d;
+        $("newDevice").disabled = drafts.length >= 16;
+        $("deviceList").replaceChildren(...drafts.map((_, j) => new Option("", j)));
+        $("deviceList").value = i;
+        tbody.replaceChildren();
+        if (!d) return;
+        $("deviceName").value = d.name;
+        $("source").value = d.source;
+        $("unit").value = d.unit;
+        $("plcHost").value = d.host;
+        $("plcPort").value = d.port;
+        d.points.forEach(addPoint);
+      }
+      $("deviceList").onchange = () => {
+        captureDevice();
+        selectDevice(+$("deviceList").value);
+        dirty();
+      };
+      $("newDevice").onclick = () => {
+        captureDevice();
+        let n = 1;
+        while (drafts.some((d) => d.name === "PLC" + n)) n++;
+        const prev = drafts[selected];
+        drafts.push({ name: "PLC" + n, source: prev?.source || 1, host: prev?.host || "",
+          port: prev?.port || 502, unit: prev && prev.unit < 247 ? prev.unit + 1 : 1, points: [] });
+        if (drafts.length === 1) $("enabled").value = 1;
+        selectDevice(drafts.length - 1);
+        dirty();
+      };
+      $("assignBus").onclick = () => {
+        const i = +$("source").value - 2;
+        $("mode" + i).value = 3;
+        sync(i);
+        dirty();
+        say("Đã chọn đọc RTU trên " + names[i] + ". Kiểm tra baud, parity và bit dừng ở Cổng nối tiếp.");
+      };
+      $("removeDevice").onclick = () => {
+        if (!confirm("Xóa thiết bị " + $("deviceName").value + " và các thanh ghi của nó khỏi bản nháp?")) return;
+        drafts.splice(selected, 1);
+        if (!drafts.length) $("enabled").value = 0;
+        selectDevice(Math.min(selected, drafts.length - 1));
+        dirty();
+      };
+      function readRows() {
+        return [...tbody.rows].map((row) =>
           Object.fromEntries(
             [...row.querySelectorAll("[data-k]")].map((el) => [
               el.dataset.k,
@@ -1511,7 +1591,6 @@
             ]),
           ),
         );
-        return c;
       }
       function addPoint(p) {
         const row = tbody.insertRow();
@@ -1530,7 +1609,7 @@
             el.type = "number";
             el.step = "any";
           }
-          el.value = p[k] ?? 0;
+          el.value = p[k] === null ? "" : p[k] ?? 0;
           row.insertCell().append(el);
         }
         const del = document.createElement("button");
@@ -1542,7 +1621,7 @@
         };
         row.insertCell().append(del);
         function align() {
-          const [, , fc, , type, order, scale, bias, size] = row.querySelectorAll("[data-k]");
+          const [, fc, , type, order, scale, bias, size] = row.querySelectorAll("[data-k]");
           type.disabled = order.disabled = +fc.value < 3;
           if (type.disabled) type.value = order.value = "0";
           const t = +type.value,
@@ -1579,14 +1658,13 @@
         align();
       }
       $("add").onclick = () => {
-        if (tbody.rows.length >= maxPoints) return;
-        const points = readPlc().points,
+        if (readPlc().points.length >= maxPoints) return;
+        const points = readRows(),
           last = points.at(-1);
         let i = points.length + 1;
         while (points.some((p) => p.key === "tag" + i)) i++;
         addPoint({
           key: "tag" + i,
-          unit: last?.unit || 1,
           fc: last?.fc || 3,
           offset: last ? last.offset + words(last) : 0,
           type: last?.type || 0,
@@ -1600,35 +1678,48 @@
       };
       function loadPlc() {
         const c = current.plc || defaults;
-        for (const k of [...plcNumbers, ...plcStrings]) plcInput(k).value = c[k];
+        for (const k of [...plcNumbers, ...plcStrings]) $(k).value = c[k];
         $("mqttPass").value = $("token").value = "";
         $("clearPassword").value = 0;
         $("mqttPass").placeholder = c.hasPassword ? "Đã lưu" : "Tùy chọn";
         $("token").placeholder = c.hasToken ? "Đã lưu · Để trống để giữ" : "Đặt khóa riêng";
-        tbody.replaceChildren();
-        c.points.forEach(addPoint);
+        drafts = c.devices.map((d, i) => ({
+          ...d,
+          points: c.points.filter((p) => p.owner === i)
+            .map((p) => Object.fromEntries(pointFields.map((k) => [k, p[k]]))),
+        }));
+        selectDevice(drafts.length ? 0 : -1);
         basePlc = JSON.stringify(readPlc());
       }
       function displayPlc() {
-        const c = readPlc(),
-          rtu = c.source >= 2;
-        for (const k of ["hostField", "portField", "timeoutField"]) $(k).hidden = c.source !== 1;
-        $("plcHint").textContent = rtu
-          ? "Chọn “PLC · Đọc RTU” tại Cổng nối tiếp cho " +
-            names[c.source - 2] +
-            ". Cổng này dùng riêng để đọc, không nhận TCP."
-          : c.source
-            ? "Nhập IP PLC trong mạng. Chu kỳ 250–3.600.000 ms, thời gian chờ 100–5.000 ms."
-            : "Đang dừng. Chọn nguồn để đọc dữ liệu và gửi bản tin.";
+        const c = readPlc(), active = drafts[selected];
+        drafts.forEach((d, i) => {
+          const link = d.source === 1 ? "TCP " + d.host + ":" + d.port : names[d.source - 2];
+          const label = (d.name || "Chưa đặt tên") + " · " + link + " · ID " + d.unit + " · " + d.points.length + " điểm";
+          const option = $("deviceList").options[i];
+          if (option.text !== label) option.text = label;
+        });
+        const serial = active && active.source !== 1;
+        $("hostField").hidden = $("portField").hidden = !!serial;
+        $("assignBus").hidden = !serial || +$("mode" + (active.source - 2)).value === 3;
+        if (serial) $("assignBus").textContent = "Chuyển " + names[active.source - 2] + " sang đọc RTU (tắt cầu nối TCP)";
+        $("plcHint").textContent = serial
+          ? names[active.source - 2] + " · " + ($("assignBus").hidden ? "Đã chọn đọc RTU. " : "Chưa chọn đọc RTU. ") +
+            "Các thiết bị dùng chung baud, parity và bit dừng trong Cổng nối tiếp."
+          : "Dùng IPv4 của thiết bị hoặc gateway Modbus TCP. Cổng mặc định là 502.";
+        $("localCount").textContent = active ? active.name + " · " + active.points.length + " điểm" : "";
         const total = c.points.reduce((sum, p) => sum + words(p), 0);
-        $("count").textContent = c.points.length + " / 128 điểm · " + total + " / 2.048 thanh ghi";
+        $("count").textContent = drafts.length + " / 16 thiết bị · " + c.points.length + " / 128 điểm · " + total + " / 2.048 thanh ghi";
         $("blocks").textContent = (current.reading?.requests || 0) + " yêu cầu trong lượt vừa qua";
         $("add").disabled = c.points.length >= maxPoints;
-        $("empty").hidden = !!c.points.length;
+        $("empty").hidden = !!active?.points.length;
         const r = current.reading,
           msg = r?.message;
         const data = Object.fromEntries(
-          c.points.map((p) => [p.key, msg?.[current.plc?.group]?.[p.key] ?? null]),
+          c.points.map((p) => {
+            const key = c.devices[p.owner].name + "." + p.key;
+            return [key, msg?.[current.plc?.group]?.[key] ?? null];
+          }),
         );
         $("preview").textContent = JSON.stringify(
           c.format === 2
@@ -1640,7 +1731,7 @@
           2,
         );
         $("nodeHint").textContent =
-          "OPC UA · opc.tcp://<IP máy tính>:" + c.opc_port + "/dbi/ · " + c.device + ".<tên trường>";
+          "OPC UA · opc.tcp://<IP máy tính>:" + c.opc_port + "/dbi/ · " + c.device + ".<thiết bị>.<tên trường>";
         $("cycle").textContent = "Chu kỳ đã đọc " + (msg?.cycle || 0);
         $("mqttState").textContent = !current.plc?.mqtt
           ? "Đang tắt"
@@ -1652,7 +1743,7 @@
             " lỗi hàng đợi";
         $("summary").textContent =
           "PLC   ·   " +
-          ["Dừng đọc", "Modbus TCP", "RS232 RTU", "RS485 RTU"][current.plc?.source || 0] +
+          (current.plc?.enabled ? current.plc.devices.length + " thiết bị" : "Dừng đọc") +
           "   /   " +
           (current.plc?.points.length || 0) +
           " điểm đọc   /   MQTT " +
@@ -1660,10 +1751,12 @@
         $("values").replaceChildren();
         for (const p of current.plc?.points || []) {
           const row = $("values").insertRow(),
-            v = msg?.[current.plc.group]?.[p.key];
+            d = current.plc.devices[p.owner],
+            v = msg?.[current.plc.group]?.[d.name + "." + p.key];
           for (const t of [
             p.key,
-            p.unit,
+            d.name,
+            d.unit,
             p.fc,
             p.offset,
             v ?? "—",
@@ -1681,40 +1774,55 @@
           say(msg);
           return false;
         };
-        if (!range(c.port, 1, 65535) || !range(c.timeout, 100, 5000) || !range(c.interval, 250, 3600000))
-          return fail("Kiểm tra cổng PLC, chu kỳ và thời gian chờ.");
-        if (
-          c.source === 1 &&
-          !(ipNumber(c.host) >= 16777216 && ipNumber(c.host) < 0xe0000000 && ipNumber(c.host) >>> 24 !== 127)
-        )
-          return fail("IP của PLC không hợp lệ.");
-        if (c.source && !c.points.length) return fail("Thêm ít nhất một điểm đọc.");
-        if (ports.some((p, i) => (p.mode === 3) !== (c.source === i + 2)))
-          return fail("Chế độ PLC · Đọc RTU phải khớp nguồn dữ liệu.", "serial");
+        if (!range(c.timeout, 100, 5000) || !range(c.interval, 250, 3600000))
+          return fail("Chu kỳ 250–3.600.000 ms, chờ TCP 100–5.000 ms.");
+        if (c.enabled && !drafts.length) return fail("Thêm ít nhất một thiết bị.");
+        const deviceError = (i, msg) => {
+          selectDevice(i);
+          dirty();
+          return fail((drafts[i].name || "Thiết bị " + (i + 1)) + " · " + msg);
+        };
+        for (const [i, d] of drafts.entries()) {
+          if (!/^[A-Za-z0-9_-]{1,16}$/.test(d.name) || drafts.slice(0,i).some(x => x.name === d.name))
+            return deviceError(i, "Tên phải duy nhất, dùng chữ không dấu, số, gạch ngang hoặc gạch dưới.");
+          if (!range(d.unit, 1, 247)) return deviceError(i, "Unit ID từ 1 đến 247.");
+          if (d.source === 1) {
+            const ip = ipNumber(d.host);
+            if (!(ip >= 16777216 && ip < 0xe0000000 && ip >>> 24 !== 127) || !range(d.port, 1, 65535))
+              return deviceError(i, "Kiểm tra IPv4 và cổng TCP.");
+          } else if (c.enabled) {
+            const port = ports[d.source - 2];
+            if (port.mode !== 3 || d.unit < port.first || d.unit > port.last)
+              return fail(d.name + " · Kiểm tra chế độ PLC · Đọc RTU và khoảng Unit ID trên " + names[d.source - 2], "serial");
+          }
+          if (drafts.slice(0,i).some(x => x.source === d.source && x.unit === d.unit &&
+              (d.source !== 1 || (x.host === d.host && x.port === d.port))))
+            return deviceError(i, "Trùng Unit ID trên cùng kết nối.");
+          if (!d.points.length) return deviceError(i, "Thêm ít nhất một điểm đọc.");
+        }
         if (c.points.length > maxPoints || c.points.reduce((sum, p) => sum + words(p), 0) > maxWords)
           return fail("Vượt 128 điểm hoặc 2.048 thanh ghi.");
-        const seen = new Set();
-        for (const [i, p] of c.points.entries()) {
-          if (
-            (p.type === 8 && !range(p.size, 0, 15)) ||
-            (p.type >= 13 && (!range(p.size, 1, p.type === 16 ? 248 : 250) || (p.type === 15 && p.size % 2)))
-          )
-            return fail("Dòng " + (i + 1) + " sai độ dài byte hoặc vị trí bit. UTF-16 cần số byte chẵn.");
-          if (
-            !valid(p.key) ||
-            seen.has(p.key) ||
-            !range(p.unit, 1, 247) ||
-            !range(p.offset, 0, 65536 - words(p)) ||
-            ![p.scale, p.bias].every((v) => Number.isFinite(v) && Number.isFinite(Math.fround(v)))
-          )
-            return fail(
-              "Dòng " +
-                (i + 1) +
-                " sai tên, trùng trường hoặc thông số không hợp lệ. Tên dùng chữ không dấu, số, dấu chấm, gạch ngang, gạch dưới.",
-            );
-          seen.add(p.key);
-          if (c.source >= 2 && (p.unit < ports[c.source - 2].first || p.unit > ports[c.source - 2].last))
-            return fail("Unit ID nằm ngoài khoảng cho phép trên cổng RTU.");
+        for (const [owner, d] of drafts.entries()) {
+          const seen = new Set();
+          for (const [i, p] of d.points.entries()) {
+            if (
+              (p.type === 8 && !range(p.size, 0, 15)) ||
+              (p.type >= 13 && (!range(p.size, 1, p.type === 16 ? 248 : 250) || (p.type === 15 && p.size % 2)))
+            )
+              return deviceError(owner, "Dòng " + (i + 1) + " sai độ dài byte hoặc vị trí bit. UTF-16 cần số byte chẵn.");
+            if (
+              !valid(p.key) ||
+              seen.has(p.key) ||
+              !range(p.offset, 0, 65536 - words(p)) ||
+              ![p.scale, p.bias].every((v) => Number.isFinite(v) && Number.isFinite(Math.fround(v)))
+            )
+              return deviceError(owner,
+                "Dòng " +
+                  (i + 1) +
+                  " sai tên, trùng trường hoặc thông số không hợp lệ. Tên dùng chữ không dấu, số, dấu chấm, gạch ngang, gạch dưới.",
+              );
+            seen.add(p.key);
+          }
         }
         if (!valid(c.device) || !valid(c.group) || ["device", "cycle", "uptime_ms"].includes(c.group))
           return fail("Kiểm tra mã thiết bị và tên nhóm JSON.", "outputs");
@@ -2058,7 +2166,9 @@
         $("controls").disabled = $("save").disabled = $("undo").disabled = true;
         try {
           if (plc.points.length > 16)
-            plc.points = plc.points.map((p) => JSON.stringify(pointFields.map((k) => p[k])));
+            plc.points = plc.points.map((p) =>
+              JSON.stringify([p.key, p.owner, ...pointFields.slice(1).map((k) => p[k])]),
+            );
           const res = await post("/save", { ssid, password, ports, network: net, plc });
           if (res.status === 401) {
             location.replace("/");

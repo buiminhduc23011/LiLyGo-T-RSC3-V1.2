@@ -333,9 +333,9 @@ static esp_err_t status(httpd_req_t *r) {
         }
         // Keys are validated as ASCII identifiers before storage.
         int written=snprintf(chunk+used,sizeof(chunk)-used,
-            "%s{\"key\":\"%s\",\"unit\":%u,\"fc\":%u,\"offset\":%u,\"type\":%u,"
+            "%s{\"key\":\"%s\",\"owner\":%u,\"fc\":%u,\"offset\":%u,\"type\":%u,"
             "\"order\":%u,\"scale\":%.9g,\"bias\":%.9g,\"size\":%u}",
-            i?",":"",p->key,p->unit,p->fc,p->offset,p->type,p->order,p->scale,p->bias,p->size);
+            i?",":"",p->key,p->owner,p->fc,p->offset,p->type,p->order,p->scale,p->bias,p->size);
         if (written<0 || written>=sizeof(chunk)-used) return ESP_FAIL;
         used+=written;
     }
@@ -357,7 +357,7 @@ static esp_err_t web(httpd_req_t *r) {
         return httpd_resp_sendstr(r,logo);
     }
     if (!strcmp(r->uri,"/feed")) {
-        if (!config.plc.source || !config.plc.token[0] ||
+        if (!config.plc.enabled || !config.plc.token[0] ||
             httpd_req_get_hdr_value_str(r,"X-DBI-Feed",auth,sizeof(auth))!=ESP_OK ||
             strcmp(config.plc.token,auth))
             return httpd_resp_send_err(r,HTTPD_403_FORBIDDEN,"Feed disabled or invalid token");

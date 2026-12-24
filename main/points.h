@@ -11,14 +11,23 @@ enum { PT_U16, PT_I16, PT_U32, PT_I32, PT_F32, PT_F64, PT_U64, PT_I64,
 
 typedef struct {
     char key[25];
-    uint8_t unit, fc, type, order, size;
+    uint8_t owner, fc, type, order, size;
     uint16_t offset;
     float scale, bias;
 } point_t;
 
+#define DEVICE_LIMIT 16
+enum { MB_TCP=1, MB_RS232, MB_RS485 };
 typedef struct {
-    int source, port, interval, timeout, count;
-    char host[16], device[25], group[25];
+    char name[17], host[16];
+    uint8_t source, unit;
+    uint16_t port;
+} device_t;
+
+typedef struct {
+    int enabled, interval, timeout, count, device_count;
+    device_t devices[DEVICE_LIMIT];
+    char device[25], group[25];
     int mqtt, broker_port, qos, retain, format;
     char broker[65], topic[97], user[49], password[65];
     int socketio, opc, opc_port;
@@ -26,7 +35,7 @@ typedef struct {
     point_t points[TAG_LIMIT];
 } plc_t;
 
-#define PLC_DEFAULTS {.port=502,.interval=2000,.timeout=1000,.device="PLC01",.group="data", \
+#define PLC_DEFAULTS {.interval=2000,.timeout=1000,.device="PLC01",.group="data", \
     .broker_port=1883,.topic="dbi/PLC01",.event="telemetry",.opc_port=4840}
 
 static inline int word_count(const point_t *p) {
@@ -90,7 +99,7 @@ static inline int block_end(const point_t *points,int count,int start,int *quant
     int end=p->offset+word_count(p),j=start+1;
     for (;j<count;j++) {
         const point_t *next=points+j;
-        if (next->unit!=p->unit || next->fc!=p->fc ||
+        if (next->owner!=p->owner || next->fc!=p->fc ||
             next->offset<p->offset || next->offset>end) break;
         int bound=next->offset+word_count(next);
         if (bound-p->offset>(p->fc<3 ? 2000 : 125)) break;
@@ -105,8 +114,8 @@ static inline bool valid_block(const uint8_t *req,const uint8_t *res,int n,int b
         res[6]==req[6] && res[7]==req[7] && res[8]==bytes;
 }
 
-static inline void make_request(const point_t *p,uint16_t tx,uint8_t out[12]) {
-    const uint8_t req[]={tx>>8,tx,0,0,0,6,p->unit,p->fc,p->offset>>8,p->offset,0,word_count(p)};
+static inline void make_request(const point_t *p,uint8_t unit,uint16_t tx,uint8_t out[12]) {
+    const uint8_t req[]={tx>>8,tx,0,0,0,6,unit,p->fc,p->offset>>8,p->offset,0,word_count(p)};
     memcpy(out,req,sizeof(req));
 }
 

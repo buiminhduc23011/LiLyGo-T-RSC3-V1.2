@@ -1,4 +1,5 @@
 #include "plc.h"
+#include "scan.h"
 #include "text_value.h"
 #include "mqtt_client.h"
 #include "esp_timer.h"
@@ -7,6 +8,7 @@
 #include "freertos/task.h"
 #include "freertos/semphr.h"
 #include <ctype.h>
+#include <stdio.h>
 #include <errno.h>
 
 static const plc_t *cfg;
@@ -15,13 +17,6 @@ static esp_mqtt_client_handle_t client;
 static atomic_bool connected;
 static atomic_uint published, failures;
 // One worker owns staging. The HTTP task copies the last complete scan under a mutex.
-typedef struct {
-    uint8_t raw[REGISTER_BUDGET*2];
-    uint16_t position[TAG_LIMIT];
-    bool good[TAG_LIMIT];
-    uint32_t cycle, requests;
-    int64_t completed;
-} sample_t;
 static sample_t latest, staging;
 static SemaphoreHandle_t lock;
 
@@ -32,7 +27,7 @@ static bool identifier(const char *s) {
 }
 
 static bool point_ok(const point_t *p) {
-    return !p->key[24] && identifier(p->key) && p->unit>=1 && p->unit<=247 &&
+    return !p->key[24] && identifier(p->key) && p->owner<DEVICE_LIMIT &&
         p->fc>=1 && p->fc<=4 && p->type<=PT_HEX && p->order<=3 &&
         (p->fc>=3 || (!p->type && !p->order)) &&
         ((p->type<PT_ASCII && word_count(p)>1) || p->order<2) &&
@@ -45,21 +40,18 @@ static bool point_ok(const point_t *p) {
 
 bool plc_valid(const config_t *config) {
     const plc_t *c=&config->plc;
-    if (c->source<0 || c->source>3 || c->count<0 || c->count>TAG_LIMIT ||
-        c->port<1 || c->port>65535 || c->interval<250 || c->interval>3600000 ||
+    if ((unsigned)c->enabled>1 || (unsigned)c->device_count>DEVICE_LIMIT || c->count<0 || c->count>TAG_LIMIT ||
+        c->interval<250 || c->interval>3600000 ||
         c->timeout<100 || c->timeout>5000 || c->broker_port<1 || c->broker_port>65535 ||
         c->opc_port<1 || c->opc_port>65535 || (unsigned)c->format>2 || (unsigned)c->mqtt>1 || (unsigned)c->socketio>1 ||
         (unsigned)c->opc>1 || (unsigned)c->retain>1 || (unsigned)c->qos>1) return false;
 #define BAD(k) c->k[sizeof(c->k)-1]
-    if (BAD(device)||BAD(group)||BAD(host)||BAD(broker)||BAD(user)||BAD(password)||BAD(topic)||
+    if (BAD(device)||BAD(group)||BAD(broker)||BAD(user)||BAD(password)||BAD(topic)||
         BAD(event)||BAD(socket_url)||BAD(token)) return false;
 #undef BAD
     if (!identifier(c->device)||!identifier(c->group)||!strcmp(c->group,"device")||
         !strcmp(c->group,"cycle")||!strcmp(c->group,"uptime_ms")) return false;
-    if (c->source && !c->count) return false;
-    uint32_t ip;
-    if (c->source==1 && (!ipv4(c->host,&ip)||!unicast_ip(ip))) return false;
-    for (int i=0;i<2;i++) if ((config->ch[i].mode==3)!=(c->source==i+2)) return false;
+    if (!valid_devices(config)) return false;
     if (c->mqtt && (!identifier(c->broker)||!c->topic[0]||strpbrk(c->topic,"+#\r\n"))) return false;
     if ((c->socketio||c->opc) && (strlen(c->token)<16 || !identifier(c->token))) return false;
     if (c->socketio && (!identifier(c->event) ||
@@ -70,11 +62,8 @@ bool plc_valid(const config_t *config) {
         if (!point_ok(p)) return false;
         total+=word_count(p);
         if (total>REGISTER_BUDGET) return false;
-        if (c->source>=2) {
-            const settings_t *s=config->ch+c->source-2;
-            if (p->unit<s->first || p->unit>s->last) return false;
-        }
-        for (int j=0;j<i;j++) if (!strcmp(p->key,c->points[j].key)) return false;
+        for (int j=0;j<i;j++)
+            if (p->owner==c->points[j].owner && !strcmp(p->key,c->points[j].key)) return false;
     }
     return true;
 }
@@ -95,9 +84,9 @@ static bool string(cJSON *obj,const char *key,char *dest,size_t size,bool secret
     return true;
 }
 
-#define NUMBERS(X) X(format) X(source) X(port) X(interval) X(timeout) X(mqtt) X(broker_port) X(qos) X(retain) X(socketio) X(opc) X(opc_port)
-#define STRINGS(X) X(host) X(device) X(group) X(broker) X(topic) X(user) X(socket_url) X(event)
-#define POINT(X) X(unit) X(fc) X(type) X(order) X(offset)
+#define NUMBERS(X) X(format) X(enabled) X(interval) X(timeout) X(mqtt) X(broker_port) X(qos) X(retain) X(socketio) X(opc) X(opc_port)
+#define STRINGS(X) X(device) X(group) X(broker) X(topic) X(user) X(socket_url) X(event)
+#define POINT(X) X(owner) X(fc) X(type) X(order) X(offset)
 
 static bool parse_point(cJSON *v,point_t *p) {
     if (!string(v,"key",p->key,sizeof(p->key),false)) return false;
@@ -115,7 +104,7 @@ static bool parse_point(cJSON *v,point_t *p) {
 // hundreds of cJSON property allocations while parsing a full configuration.
 static bool compact_point(const char *row,point_t *p) {
     cJSON *v=cJSON_ParseWithOpts(row,NULL,true);
-    static const char *keys[]={"key","unit","fc","offset","type","order","scale","bias","size"};
+    static const char *keys[]={"key","owner","fc","offset","type","order","scale","bias","size"};
     bool ok=cJSON_IsArray(v) && cJSON_GetArraySize(v)==9;
     if (ok) {
         cJSON *obj=cJSON_CreateObject();
@@ -146,6 +135,21 @@ bool plc_parse(cJSON *obj, config_t *next) {
     if (!string(obj,"password",c->password,sizeof(c->password),true) ||
         !string(obj,"token",c->token,sizeof(c->token),true)) return false;
     if (!c->socketio&&!c->opc) memset(c->token,0,sizeof(c->token));
+    cJSON *devices=cJSON_GetObjectItemCaseSensitive(obj,"devices");
+    if (!cJSON_IsArray(devices)||(c->device_count=cJSON_GetArraySize(devices))>DEVICE_LIMIT) return false;
+    memset(c->devices,0,sizeof(c->devices));
+    for (int j=0;j<c->device_count;j++) {
+        cJSON *item=cJSON_GetArrayItem(devices,j);
+        device_t *d=c->devices+j;
+        int source,unit,port;
+        if (!string(item,"name",d->name,sizeof(d->name),false) ||
+            !string(item,"host",d->host,sizeof(d->host),false) ||
+            !integer(item,"source",MB_RS485,&source) || !integer(item,"unit",247,&unit) ||
+            !integer(item,"port",65535,&port)) return false;
+        d->source=source;
+        d->unit=unit;
+        d->port=port;
+    }
     cJSON *list=cJSON_GetObjectItemCaseSensitive(obj,"points");
     if (!cJSON_IsArray(list)||(c->count=cJSON_GetArraySize(list))>TAG_LIMIT) return false;
     memset(c->points,0,sizeof(c->points));
@@ -169,6 +173,17 @@ cJSON *plc_settings(const plc_t *c) {
     cJSON_AddBoolToObject(obj,"hasPassword",c->password[0]!=0);
     cJSON_AddBoolToObject(obj,"hasToken",c->token[0]!=0);
     cJSON_AddNumberToObject(obj,"capacity",TAG_LIMIT);
+    cJSON *devices=cJSON_AddArrayToObject(obj,"devices");
+    for (int i=0;i<c->device_count;i++) {
+        const device_t *d=c->devices+i;
+        cJSON *item=cJSON_CreateObject();
+        cJSON_AddItemToArray(devices,item);
+        cJSON_AddStringToObject(item,"name",d->name);
+        cJSON_AddStringToObject(item,"host",d->host);
+        cJSON_AddNumberToObject(item,"port",d->port);
+        cJSON_AddNumberToObject(item,"source",d->source);
+        cJSON_AddNumberToObject(item,"unit",d->unit);
+    }
     return obj;
 }
 
@@ -182,14 +197,16 @@ static cJSON *message(const sample_t *s,bool output) {
     cJSON *data=output && cfg->format==2 ? root : cJSON_AddObjectToObject(root,cfg->group);
     for (int i=0;i<cfg->count;i++) {
         const point_t *p=cfg->points+i;
+        char key[42];
+        snprintf(key,sizeof(key),"%s.%s",cfg->devices[p->owner].name,p->key);
         const uint8_t *raw=s->raw+s->position[i];
         char text[TEXT_CAPACITY];
         double number;
         if (s->good[i] && text_value(p) && decode_text(p,raw,text))
-            cJSON_AddStringToObject(data,p->key,text);
+            cJSON_AddStringToObject(data,key,text);
         else if (s->good[i] && decode_point(p,raw,&number))
-            cJSON_AddNumberToObject(data,p->key,number);
-        else cJSON_AddNullToObject(data,p->key);
+            cJSON_AddNumberToObject(data,key,number);
+        else cJSON_AddNullToObject(data,key);
     }
     return root;
 }
@@ -220,8 +237,12 @@ cJSON *plc_feed(void) {
     cJSON *root=cJSON_CreateObject();
     cJSON_AddItemToObject(root,"message",message(s,false));
     cJSON *strings=cJSON_AddArrayToObject(root,"strings");
-    for (int i=0;i<cfg->count;i++) if (text_value(cfg->points+i))
-        cJSON_AddItemToArray(strings,cJSON_CreateString(cfg->points[i].key));
+    for (int i=0;i<cfg->count;i++) if (text_value(cfg->points+i)) {
+        const point_t *p=cfg->points+i;
+        char key[42];
+        snprintf(key,sizeof(key),"%s.%s",cfg->devices[p->owner].name,p->key);
+        cJSON_AddItemToArray(strings,cJSON_CreateString(key));
+    }
     cJSON_AddStringToObject(root,"group",cfg->group);
     cJSON_AddNumberToObject(root,"interval",cfg->interval);
     cJSON_AddNumberToObject(root,"format",cfg->format);
@@ -231,10 +252,10 @@ cJSON *plc_feed(void) {
     return root;
 }
 
-static int open_plc(void) {
+static int open_plc(const device_t *d) {
     int fd=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
     if (fd<0) return -1;
-    struct sockaddr_in addr={.sin_family=AF_INET,.sin_port=htons(cfg->port),.sin_addr.s_addr=inet_addr(cfg->host)};
+    struct sockaddr_in addr={.sin_family=AF_INET,.sin_port=htons(d->port),.sin_addr.s_addr=inet_addr(d->host)};
     struct timeval timeout={.tv_sec=cfg->timeout/1000,.tv_usec=(cfg->timeout%1000)*1000};
     if (fcntl(fd,F_SETFL,O_NONBLOCK)<0) goto bad;
     if (connect(fd,(struct sockaddr *)&addr,sizeof(addr))) {
@@ -283,69 +304,24 @@ static void mqtt_event(void *arg,esp_event_base_t base,int32_t id,void *data) {
     if (id==MQTT_EVENT_PUBLISHED) published++;
 }
 
+static void disconnect_plc(int fd) {
+    close(fd);
+}
+
+static int exchange_serial(int index,uint8_t *req,uint8_t *res) {
+    return rtu_exchange(&ports[index],req,6,res);
+}
+
 static void run(void *arg) {
     sample_t *s=&staging;
-    uint16_t tx=0;
     bool started=false;
-    int fd=-1;
+    scanner_t bus={.fd=-1,.open=open_plc,.disconnect=disconnect_plc,.tcp=exchange_tcp,.rtu=exchange_serial};
     for (;;) {
         int64_t begin=esp_timer_get_time()/1000;
-        if (!lan_ip && !ports[0].direct_ip && cfg->source==1) {
-            if (fd>=0) { close(fd); fd=-1; }
-            vTaskDelay(pdMS_TO_TICKS(500));
-            continue;
-        }
-        if (client && !started && (lan_ip || ports[0].direct_ip))
+        bus.online=lan_ip || ports[0].direct_ip;
+        if (client && !started && bus.online)
             started=esp_mqtt_client_start(client)==ESP_OK;
-        if (cfg->source==1 && fd<0) fd=open_plc();
-        memset(s->good,0,sizeof(s->good));
-        s->requests=0;
-        int used=0;
-        bool single=false;
-        int retry_until=0;
-        for (int i=0;i<cfg->count;) {
-            const point_t *p=cfg->points+i;
-            int quantity=word_count(p),end=i+1;
-            if (i>=retry_until) single=false;
-            if (!single) end=block_end(cfg->points,cfg->count,i,&quantity);
-            uint8_t req[14],res[262];
-            make_request(p,++tx,req);
-            req[10]=quantity>>8;
-            req[11]=quantity;
-            int bytes=p->fc<3 ? (quantity+7)/8 : 2*quantity;
-            int n;
-            if (cfg->source==1 && fd<0) break;
-            s->requests++;
-            if (cfg->source==1) {
-                n=exchange_tcp(fd,req,res,9+bytes);
-                if (!n) {
-                    close(fd);
-                    fd=-1;
-                    break;
-                }
-            } else n=rtu_exchange(&ports[cfg->source-2],req,6,res);
-            bool ok=valid_block(req,res,n,bytes);
-            // Isolate illegal addresses or a PLC's smaller block limit.
-            if (!ok && end>i+1 && n==9 && res[7]==(p->fc|128) && (res[8]==2 || res[8]==3)) {
-                retry_until=end;
-                single=true;
-                continue;
-            }
-            for (int j=i;j<end;j++) {
-                const point_t *q=cfg->points+j;
-                int delta=q->offset-p->offset;
-                int len=2*word_count(q);
-                s->position[j]=used;
-                if (ok) {
-                    if (q->fc<3) s->raw[used]=(res[9+delta/8]>>(delta%8))&1;
-                    else memcpy(s->raw+used,res+9+2*delta,len);
-                    s->good[j]=true;
-                }
-                used+=len;
-            }
-            i=end;
-        }
-        s->cycle++;
+        scan_once(&bus,cfg,s);
         s->completed=esp_timer_get_time()/1000;
         xSemaphoreTake(lock,portMAX_DELAY);
         latest=*s;
@@ -367,7 +343,7 @@ static void run(void *arg) {
 void plc_start(const plc_t *c,bridge_t *buses) {
     cfg=c;
     ports=buses;
-    if (!c->source) return;
+    if (!c->enabled) return;
     lock=xSemaphoreCreateMutex();
     if (!lock) { failures++; return; }
     if (c->mqtt) {

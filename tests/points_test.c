@@ -3,9 +3,9 @@
 #include <stdio.h>
 
 int main(void) {
-    point_t p={.fc=3,.unit=7,.offset=258,.scale=1,.type=4};
+    point_t p={.fc=3,.owner=7,.offset=258,.scale=1,.type=4};
     uint8_t request[12];
-    make_request(&p,0x1234,request);
+    make_request(&p,7,0x1234,request);
     const uint8_t expected[]={0x12,0x34,0,0,0,6,7,3,1,2,0,2};
     assert(!memcmp(request,expected,12));
     uint8_t reply[]={0x12,0x34,0,0,0,7,7,3,4,0x41,0x48,0,0};
@@ -41,9 +41,9 @@ int main(void) {
     int qty;
     assert(block_end(tags,128,0,&qty)==125 && qty==125);
     assert(block_end(tags,128,125,&qty)==128 && qty==3);
-    tags[1].unit=1;
+    tags[1].owner=1;
     assert(block_end(tags,128,0,&qty)==1);
-    tags[1].unit=0;
+    tags[1].owner=0;
     tags[1].offset=0;
     tags[1].type=PT_F64;
     assert(block_end(tags,5,0,&qty)==5 && qty==5);

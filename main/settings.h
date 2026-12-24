@@ -43,6 +43,41 @@ static inline bool valid_port(const settings_t *s) {
         s->first >= 1 && s->first <= s->last && s->last <= 247;
 }
 
+static inline bool same_endpoint(const device_t *a,const device_t *b) {
+    return a->source==b->source && (a->source!=MB_TCP ||
+        (a->port==b->port && !strcmp(a->host,b->host)));
+}
+
+static inline bool valid_devices(const config_t *config) {
+    const plc_t *c=&config->plc;
+    if ((unsigned)c->device_count>DEVICE_LIMIT || (unsigned)c->count>TAG_LIMIT ||
+        (c->enabled && !c->count)) return false;
+    bool used[DEVICE_LIMIT]={0};
+    for (int i=0;i<c->count;i++) {
+        if (c->points[i].owner>=c->device_count) return false;
+        used[c->points[i].owner]=true;
+    }
+    for (int i=0;i<c->device_count;i++) {
+        const device_t *d=c->devices+i;
+        if (!used[i] || !d->name[0] || d->name[16] || d->host[15] ||
+            d->name[strspn(d->name,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")] ||
+            d->unit<1 || d->unit>247 || d->source<MB_TCP || d->source>MB_RS485) return false;
+        if (d->source==MB_TCP) {
+            uint32_t ip;
+            if (!d->port || !ipv4(d->host,&ip) || !unicast_ip(ip)) return false;
+        } else if (c->enabled) {
+            const settings_t *bus=config->ch+(d->source-MB_RS232);
+            if (bus->mode!=3 || d->unit<bus->first || d->unit>bus->last) return false;
+        }
+        for (int j=0;j<i;j++) {
+            const device_t *other=c->devices+j;
+            if (!strcmp(d->name,other->name) ||
+                (same_endpoint(d,other) && d->unit==other->unit)) return false;
+        }
+    }
+    return true;
+}
+
 // Decode the original NVS layout without writing flash until the next save.
 static inline bool decode_config(config_t *out, const void *blob, size_t size) {
     // Called only during boot. Keep the expanded configuration off the main task stack.
@@ -51,12 +86,9 @@ static inline bool decode_config(config_t *out, const void *blob, size_t size) {
     next=defaults;
     if (size == sizeof(next)) {
         memcpy(&next, blob, size);
-    } else if (size == offsetof(config_t,plc.points)+16*sizeof(point_t)) {
-        memcpy(&next,blob,size);
-        if (next.plc.count>16) return false;
-        for (int i=0;i<16;i++) next.plc.points[i].size=0;
-    } else if (size == offsetof(config_t,plc)) {
-        memcpy(&next,blob,size);
+    } else if (size == 6020 || size == 1540 || size == offsetof(config_t,plc)) {
+        // Single-source releases share the network and serial prefix only.
+        memcpy(&next,blob,offsetof(config_t,plc));
     } else if (size == sizeof(legacy_config_t)) {
         legacy_config_t old;
         memcpy(&old, blob, size);

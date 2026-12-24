@@ -128,6 +128,7 @@ async function test(browser) {
     }
   }
   await go("plc");
+  await page.click("#newDevice");
   await page.selectOption("#source", "1");
   await page.fill("#plcHost", "192.168.1.30");
   await page.click("#add");
@@ -158,7 +159,7 @@ async function test(browser) {
   await page.selectOption("#socketio", "1");
   await page.fill("#socket_url", "http://192.168.1.20:3000");
   await page.fill("#token", "example-test-token");
-  assert.deepEqual(JSON.parse(await page.innerText("#preview")), { temperature: null, pressure: null });
+  assert.deepEqual(JSON.parse(await page.innerText("#preview")), { "PLC1.temperature": null, "PLC1.pressure": null });
   await shot("outputs");
   await go("serial");
   await page.selectOption("#bits0", "7");
@@ -227,6 +228,7 @@ async function test(browser) {
   assert.equal(saved.ssid, status.ssid);
   await page.reload();
   await go("plc");
+  await page.click("#newDevice");
   await page.selectOption("#source", "1");
   await page.fill("#plcHost", "192.168.1.30");
   await page.click("#add");
@@ -245,7 +247,7 @@ async function test(browser) {
   assert.match(await page.innerText("#count"), /2048/);
   const [csv] = await Promise.all([page.waitForEvent("download"), page.click("#exportPoints")]);
   const buffer = fs.readFileSync(await csv.path());
-  assert.match(buffer.toString(), /tag128,1,3,2032,String UTF-16,0,1,0,32/);
+  assert.match(buffer.toString(), /tag128,3,2032,String UTF-16,0,1,0,32/);
   await page.locator("#points button").last().click();
   await page.setInputFiles("#csvFile", { name: "registers.csv", mimeType: "text/csv", buffer });
   await page.waitForSelector("#points tbody tr:nth-child(128)");
@@ -253,8 +255,56 @@ async function test(browser) {
   await page.click("#save");
   await page.waitForSelector('#notice:text("Đã lưu")');
   assert.equal(saved.plc.points.length, 128);
-  assert.deepEqual(JSON.parse(saved.plc.points[127]), ["tag128", 1, 3, 2032, 15, 0, 1, 0, 32]);
+  assert.deepEqual(JSON.parse(saved.plc.points[127]), ["tag128", 0, 3, 2032, 15, 0, 1, 0, 32]);
   console.log("128 points / 2048 registers: bulk entry, UTF-16 validation, compact save passed");
+  await page.reload();
+  await go("plc");
+  for (const [name, source, unit] of [["pump",1,1],["meter",3,1],["meter2",3,2],["scale",2,1]]) {
+    await page.click("#newDevice");
+    await page.fill("#deviceName", name);
+    await page.selectOption("#source", String(source));
+    await page.fill("#unit", String(unit));
+    if (source === 1) await page.fill("#plcHost", "192.168.1.22");
+    else if (await page.isVisible("#assignBus")) await page.click("#assignBus");
+    await page.click("#add");
+    await page.fill('[data-k="key"]', "value");
+    await page.fill('[data-k="offset"]', String(10 * source + unit));
+  }
+  await page.selectOption("#deviceList", "0");
+  assert.equal(await page.inputValue('[data-k="offset"]'), "11");
+  await go("serial");
+  for (const i of [0,1]) assert.equal(await page.inputValue("#mode" + i), "3");
+  await go("plc");
+  await page.selectOption("#deviceList", "2");
+  await page.fill("#unit", "1");
+  await page.click("#save");
+  assert.match(await page.innerText("#notice"), /Trùng Unit ID/);
+  await page.click("#notice");
+  await page.fill("#unit", "2");
+  await page.click("#save");
+  await page.waitForSelector('#notice:text("Đã lưu")');
+  assert.deepEqual(saved.plc.devices.map(d => d.source), [1,3,3,2]);
+  assert.deepEqual(saved.plc.points.map(p => [p.owner,p.offset]), [[0,11],[1,31],[2,32],[3,21]]);
+  status.ports = saved.ports.map((p, i) => ({ ...status.ports[i], ...p }));
+  status.plc = saved.plc;
+  status.plc.points = saved.plc.points.map(({ owner, ...row }) => ({ owner, ...row }));
+  status.reading = {message:{cycle:2,data:{"meter.value":42,"pump.value":17}}};
+  await page.reload();
+  await go("plc");
+  assert.match(await page.innerText("#values"), /42/);
+  await page.selectOption("#deviceList","1");
+  assert(await page.isHidden("#bar"));
+  for (const width of [320, 390, 768, 1366]) {
+    await page.setViewportSize({ width, height: 860 });
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "devices " + width);
+  }
+  await shot("devices");
+  await page.click("#removeDevice");
+  assert.equal(await page.inputValue("#deviceName"), "meter2");
+  assert.equal(await page.inputValue('[data-k="offset"]'), "32");
+  await page.click("#undo");
+  assert.equal(await page.locator("#deviceList option").count(), 4);
+  console.log("Mixed devices, duplicate IDs, saved readings, deletion and undo passed");
   assert.deepEqual(errors, []);
   console.log("Chrome UI passed: login, 5 widths, profiles, Modbus, scan, static IPv4 and direct AP");
 }

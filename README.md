@@ -8,7 +8,7 @@ Gateway Wi-Fi cho LilyGO T-RSC3 V1.2, viết bằng C với ESP-IDF v5.5.2. Web 
 
 ## Đọc PLC và truyền dữ liệu
 
-Mở **Thanh ghi PLC** để chọn Modbus TCP hoặc RTU và cấu hình tối đa 128 điểm đọc với tổng 2.048 thanh ghi, hỗ trợ 18 kiểu dữ liệu và nhập/xuất CSV. Mở **Truyền dữ liệu** để đặt cấu trúc JSON, MQTT, Socket.IO và OPC UA. MQTT chạy trên bo. Socket.IO và OPC UA cần dịch vụ Python trên PC. Đầu ra mặc định tắt. Xem [hướng dẫn, ví dụ và giới hạn](docs/plc.md).
+Mở **Thanh ghi PLC** để thêm tối đa 16 thiết bị Modbus TCP qua Wi-Fi và RTU qua RS485, RS232 trong cùng một lượt quét. Từng thiết bị có Unit ID và bảng thanh ghi riêng. Toàn bộ cấu hình dùng tối đa 128 điểm đọc với tổng 2.048 thanh ghi, hỗ trợ 18 kiểu dữ liệu và nhập/xuất CSV. Mở **Truyền dữ liệu** để đặt cấu trúc JSON, MQTT, Socket.IO và OPC UA. MQTT chạy trên bo. Socket.IO và OPC UA cần dịch vụ Python trên PC. Đầu ra mặc định tắt. Xem [hướng dẫn, ví dụ và giới hạn](docs/plc.md).
 
 ## Thiết lập ban đầu
 
@@ -48,7 +48,7 @@ Mở **Thanh ghi PLC** để chọn Modbus TCP hoặc RTU và cấu hình tối 
 
 Cổng đã bật mở ở IP LAN hoặc IP điểm phát khi chọn độc lập. Mỗi cổng phục vụ một client tại một thời điểm, đóng phiên sau 10–3600 giây không có dữ liệu (mặc định 120). Hai cổng phải khác nhau và khác 80. Hỗ trợ 1200–115200 baud theo danh sách giao diện, 7 hoặc 8 bit dữ liệu (Modbus bắt buộc 8), parity N/E/O và 1 hoặc 2 bit dừng. Nút lưu khởi động lại cả hai cổng. Bộ đếm RX/TX tính byte phía serial, bao gồm CRC của RTU.
 
-**Sao lưu** xuất bản nháp hai cổng thành JSON, không chứa SSID hay mật khẩu. Nhập tệp tối đa 8 KB sẽ kiểm tra rồi điền vào biểu mẫu. Sao chép từ cổng bên cạnh vẫn giữ số TCP riêng. Hoàn tác khôi phục toàn bộ bản nháp theo thiết bị. Lưu và khởi động lại áp dụng cả mạng lẫn hai cổng. Firmware đọc được cấu hình NVS cũ 140 byte, 276 byte hoặc phiên bản 16 điểm, thêm giá trị mặc định và chỉ ghi định dạng mới khi lưu hoặc reset bằng KEY. Firmware cũ không đọc định dạng mới.
+**Sao lưu** xuất bản nháp hai cổng thành JSON, không chứa SSID hay mật khẩu. Nhập tệp tối đa 8 KB sẽ kiểm tra rồi điền vào biểu mẫu. Sao chép từ cổng bên cạnh vẫn giữ số TCP riêng. Hoàn tác khôi phục toàn bộ bản nháp theo thiết bị. Lưu và khởi động lại áp dụng cả mạng lẫn hai cổng. Khi nâng cấp từ bản một nguồn, bo giữ cấu hình mạng và cổng nối tiếp. Cần tạo lại thiết bị, bảng điểm và cấu hình đầu ra PLC. Firmware cũ không đọc định dạng mới.
 
 **Giới hạn bảo mật** — HTTP không mã hóa mật khẩu hay cookie phiên. TCP và Modbus không xác thực client, có thể chuyển lệnh ghi tới thiết bị. Chỉ bật trong mạng quản trị tin cậy, cô lập với mạng khách, giới hạn bằng firewall và không chuyển tiếp cổng ra Internet. Mật khẩu mạng nằm trong NVS chưa mã hóa. Bảo vệ bản sao flash, file build và thư mục private. Chưa triển khai TLS trên bo hoặc OTA. Tệp sao lưu chỉ gồm hai cổng, không gồm bảng PLC, mạng hay đích truyền. Chỉ đọc và lọc Unit ID không áp dụng cho TCP trong suốt.
 
@@ -68,6 +68,8 @@ Dùng Ctrl+] thoát monitor. Nếu dùng lại sdkconfig từ bản cũ, bật F
 Kiểm thử Modbus, PLC và cấu hình trên máy có GCC
 
 ```powershell
+gcc -std=c99 -Wall -Wextra -Imain tests/scan_test.c -o "$env:TEMP\rscscan.exe"
+& "$env:TEMP\rscscan.exe"
 gcc -std=c99 -Wall -Wextra -Imain tests/points_test.c -o "$env:TEMP\rscpoints.exe"
 & "$env:TEMP\rscpoints.exe"
 gcc -std=c99 -Wall -Wextra -Imain tests/modbus_test.c main/modbus.c -o "$env:TEMP\rscmb.exe"
