@@ -38,6 +38,8 @@ static int rtu_fake(int index,uint8_t *req,uint8_t *res) {
     return reply(req,res,index+1);
 }
 
+static bool cancelled(void) { return true; }
+
 int main(void) {
     plc_t c={.device_count=6,.count=7,.devices={
         {"dead","192.168.1.9",MB_TCP,1,502},
@@ -66,5 +68,8 @@ int main(void) {
     bus.online=false;
     scan_once(&bus,&c,&s);
     assert(closes==3 && s.requests==3 && !s.good[2] && s.good[3] && s.good[6]);
+    bus.cancelled=cancelled;
+    scan_once(&bus,&c,&s);
+    assert(!s.requests && !s.good[3] && !s.good[6]);
     puts("Mixed TCP/RTU scans, grouping and failure isolation passed");
 }

@@ -8,7 +8,7 @@ Gateway Wi-Fi cho LilyGO T-RSC3 V1.2, viết bằng C với ESP-IDF v5.5.2. Web 
 
 ## Đọc PLC và truyền dữ liệu
 
-Mở **Thanh ghi PLC** để thêm tối đa 16 thiết bị Modbus TCP qua Wi-Fi và RTU qua RS485, RS232 trong cùng một lượt quét. Từng thiết bị có Unit ID và bảng thanh ghi riêng. Toàn bộ cấu hình dùng tối đa 128 điểm đọc với tổng 2.048 thanh ghi, hỗ trợ 18 kiểu dữ liệu và nhập/xuất CSV. Mở **Truyền dữ liệu** để đặt cấu trúc JSON, MQTT, Socket.IO và OPC UA. MQTT chạy trên bo. Socket.IO và OPC UA cần dịch vụ Python trên PC. Đầu ra mặc định tắt. Xem [hướng dẫn, ví dụ và giới hạn](docs/plc.md).
+Mở **Thiết bị Modbus** để thêm tối đa 16 thiết bị Modbus TCP qua Wi-Fi và RTU qua RS485, RS232 trong cùng một lượt quét. Từng thiết bị có Unit ID và bảng thanh ghi riêng. Toàn bộ cấu hình dùng tối đa 128 điểm đọc với tổng 2.048 thanh ghi, hỗ trợ 18 kiểu dữ liệu và nhập/xuất CSV. Mở [**Truyền dữ liệu**](docs/http-output.png) để đặt cấu trúc JSON và bật từng đầu ra. Bo hỗ trợ HTTP/HTTPS webhook (POST, PUT, PATCH), API đọc nội bộ (GET) và MQTT. Socket.IO và OPC UA cần dịch vụ Python trên PC. Đầu ra mặc định tắt. Xem [hướng dẫn, ví dụ và giới hạn](docs/plc.md).
 
 ## Thiết lập ban đầu
 
@@ -46,11 +46,33 @@ Mở **Thanh ghi PLC** để thêm tối đa 16 thiết bị Modbus TCP qua Wi-F
 
 **Modbus TCP ↔ RTU** nhận yêu cầu TCP, giữ transaction ID, chuyển Unit ID thành địa chỉ RTU và kiểm tra CRC khi nhận phản hồi. Hỗ trợ ID 1–247 và các mã hàm 01, 02, 03, 04, 05, 06, 15, 16 (thập phân). Không hỗ trợ broadcast. Lỗi 0x0B báo không nhận được trả lời hợp lệ trong thời gian chờ 100–5000 ms (mặc định 1000 ms) cộng thời gian truyền khung dự kiến. Lọc Unit ID theo khoảng 1–247, trả 0x0A ngoài khoảng. Chỉ đọc cho qua FC01–04 và trả 0x01 với hàm khác. Các yêu cầu bị chặn không được gửi ra UART. Bộ đếm lỗi bao gồm yêu cầu bị chặn và phản hồi hết giờ. Với RS485, chọn đúng baud, parity, bit dừng của slave. Ví dụ nếu slave 1 cho phép đọc holding register đầu tiên, đặt cổng 502, dùng Modbus TCP client kết nối IP của bo, chọn Unit ID 1, FC03, offset 0, số lượng 1.
 
-Cổng đã bật mở ở IP LAN hoặc IP điểm phát khi chọn độc lập. Mỗi cổng phục vụ một client tại một thời điểm, đóng phiên sau 10–3600 giây không có dữ liệu (mặc định 120). Hai cổng phải khác nhau và khác 80. Hỗ trợ 1200–115200 baud theo danh sách giao diện, 7 hoặc 8 bit dữ liệu (Modbus bắt buộc 8), parity N/E/O và 1 hoặc 2 bit dừng. Nút lưu khởi động lại cả hai cổng. Bộ đếm RX/TX tính byte phía serial, bao gồm CRC của RTU.
+Cổng đã bật mở ở IP LAN hoặc IP điểm phát khi chọn độc lập. Mỗi cổng phục vụ một client tại một thời điểm, đóng phiên sau 10–3600 giây không có dữ liệu (mặc định 120). Hai cổng phải khác nhau và khác 80. Hỗ trợ 1200–115200 baud theo danh sách giao diện, 7 hoặc 8 bit dữ liệu (Modbus bắt buộc 8), parity N/E/O và 1 hoặc 2 bit dừng. Lưu thay đổi cổng sẽ khởi động lại bo. Sau khi chỉnh thiết bị, thanh ghi, chu kỳ hoặc thời gian chờ TCP trong **Thiết bị Modbus**, bấm **Lưu** để áp dụng. Bo quét ngay và hiển thị kết quả trong cùng bảng, giữ nguyên phiên đăng nhập. Bộ đếm RX/TX tính byte phía serial, bao gồm CRC của RTU.
 
 **Sao lưu** xuất bản nháp hai cổng thành JSON, không chứa SSID hay mật khẩu. Nhập tệp tối đa 8 KB sẽ kiểm tra rồi điền vào biểu mẫu. Sao chép từ cổng bên cạnh vẫn giữ số TCP riêng. Hoàn tác khôi phục toàn bộ bản nháp theo thiết bị. Lưu và khởi động lại áp dụng cả mạng lẫn hai cổng. Khi nâng cấp từ bản một nguồn, bo giữ cấu hình mạng và cổng nối tiếp. Cần tạo lại thiết bị, bảng điểm và cấu hình đầu ra PLC. Firmware cũ không đọc định dạng mới.
 
-**Giới hạn bảo mật** — HTTP không mã hóa mật khẩu hay cookie phiên. TCP và Modbus không xác thực client, có thể chuyển lệnh ghi tới thiết bị. Chỉ bật trong mạng quản trị tin cậy, cô lập với mạng khách, giới hạn bằng firewall và không chuyển tiếp cổng ra Internet. Mật khẩu mạng nằm trong NVS chưa mã hóa. Bảo vệ bản sao flash, file build và thư mục private. Chưa triển khai TLS trên bo hoặc OTA. Tệp sao lưu chỉ gồm hai cổng, không gồm bảng PLC, mạng hay đích truyền. Chỉ đọc và lọc Unit ID không áp dụng cho TCP trong suốt.
+**Giới hạn bảo mật** — HTTP không mã hóa mật khẩu hay cookie phiên. TCP và Modbus không xác thực client, có thể chuyển lệnh ghi tới thiết bị. Chỉ bật trong mạng quản trị tin cậy, cô lập với mạng khách, giới hạn bằng firewall và không chuyển tiếp cổng ra Internet. Mật khẩu mạng nằm trong NVS chưa mã hóa. Bảo vệ bản sao flash, file build và thư mục private. HTTPS chỉ dùng cho webhook gửi đi. Giao diện quản trị, API đọc và MQTT chưa có TLS. OTA yêu cầu đăng nhập và chỉ nên dùng trong mạng quản trị tin cậy. Tệp sao lưu chỉ gồm hai cổng, không gồm bảng PLC, mạng hay đích truyền. Chỉ đọc và lọc Unit ID không áp dụng cho TCP trong suốt.
+
+## [Cập nhật firmware qua web](docs/firmware.png)
+
+Mục **Firmware** hiển thị phiên bản đang chạy, vùng ứng dụng A/B và giới hạn kích thước. **T-RSC3 V1.2** là phiên bản phần cứng. **FW** là phiên bản ứng dụng.
+
+1. Lưu hoặc hoàn tác các thay đổi đang chỉnh. Đăng nhập, mở **Firmware** và kéo thả một file `DBI-Gateway-vX.Y.Z.bin` vào vùng tải lên. Trên điện thoại, bấm vào vùng này để chọn file. Thao tác chọn file bắt đầu cập nhật ngay.
+2. Giữ nguồn ổn định và không đóng trang. [Thanh tiến trình](docs/firmware-progress.png) hiển thị số KiB và phần trăm tải lên, chờ bo xác minh, rồi chờ bo khởi động lại. Trong khi ghi, giao diện quản trị có thể tạm ngừng phản hồi. Kết nối TCP sẽ ngắt khi bo khởi động lại.
+3. Trang báo thành công sau khi nhận đúng phiên bản mới từ bo. Đăng nhập lại. Nếu mất kết nối, kiểm tra mạng và IP của bo, rồi xem phiên bản đang chạy trước khi thử lại.
+
+Chỉ dùng **file ứng dụng** từ nguồn tin cậy, đúng dự án `rsc3_gateway`, chip ESP32-C3, phiên bản lớn hơn bản đang chạy. Không dùng ảnh sao lưu flash, file ghép, bootloader, bảng phân vùng hay `ota_data_initial.bin`. Bo kiểm tra tính toàn vẹn bằng ESP-IDF. File chưa có chữ ký xác thực nhà phát hành. Không chia sẻ file build và bản sao flash công khai vì chúng có thể chứa thông tin đăng nhập.
+
+Đã thử nâng từ 1.0.0 lên 1.0.1 và từ 1.0.1 lên 1.0.2 qua web trên ESP32-C3. Bo từ chối file bị cắt ngắn. Chưa thử cắt nguồn hoặc chủ động gây lỗi khởi động để kiểm tra tự quay lại bản cũ.
+
+### Tạo bản cập nhật
+
+Đổi [version.txt](version.txt) sang số lớn hơn theo dạng `X.Y.Z` (mỗi phần từ 0 đến 65535, không thêm chữ v). Chạy `idf.py build` trong môi trường ESP-IDF đã kích hoạt. Lấy file `build/DBI-Gateway-vX.Y.Z.bin` đúng phiên bản vừa build. Đổi tên file thủ công không làm thay đổi phiên bản bên trong. Dùng cùng bộ thông tin đăng nhập của bo khi build. Nếu dùng máy khác, kiểm tra `main/secrets.h` trước khi tạo bản mới.
+
+### Chuyển từ firmware một vùng
+
+Bo đang chạy bản cũ chưa có mục Firmware cần nạp USB một lần theo hướng dẫn bên dưới. Sao lưu flash trước khi thay bảng phân vùng. Với sdkconfig cũ, chọn bảng phân vùng tùy chỉnh `partitions.csv` và bật `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`. Không xóa toàn bộ flash. Sơ đồ này dành cho T-RSC3 flash 4 MiB, giữ nguyên NVS tại `0x9000` và PHY tại `0xf000`. Hai vùng ứng dụng mỗi vùng 1.984 KiB, bắt đầu tại `0x10000` và `0x200000`. Vùng chọn bản khởi động bắt đầu tại `0x3f0000`.
+
+OTA chỉ ghi vùng dự phòng, không đổi bootloader, bảng phân vùng hay NVS. Nếu kiểm tra file thất bại, bo giữ bản hiện tại. Khi khởi động bản mới, bo kiểm tra trang đăng nhập và quyền truy cập API trạng thái trước khi xác nhận bản mới. Nếu kiểm tra lỗi, bo yêu cầu quay lại bản hợp lệ trước đó. Cơ chế này không kiểm tra kết nối tới từng PLC.
 
 ## Build và nạp bằng ESP-IDF
 
@@ -63,7 +85,7 @@ idf.py build
 idf.py -p COM7 flash monitor
 ```
 
-Dùng Ctrl+] thoát monitor. Nếu dùng lại sdkconfig từ bản cũ, bật FREERTOS_GENERATE_RUN_TIME_STATS, FREERTOS_RUN_TIME_STATS_USING_ESP_TIMER và FREERTOS_RUN_TIME_COUNTER_TYPE_U64 trong menuconfig như sdkconfig.defaults. Khi dùng máy khác, cài ESP-IDF v5.5.2 cho ESP32-C3 rồi vào terminal ESP-IDF và chạy `python setup.py`, `idf.py set-target esp32c3`, `idf.py build` và `idf.py -p COM7 flash monitor`. Đổi COM nếu cần. Script setup.py dùng lại private/access.txt nếu có. Mỗi bo mới nên có cặp mật khẩu riêng. Để đổi cặp mật khẩu, sửa các giá trị trong private/access.txt, chạy lại setup.py và nạp firmware mới. Flash thông thường giữ NVS.
+Dùng Ctrl+] thoát monitor. Nếu dùng sdkconfig cũ, bật CONFIG_MBEDTLS_HAVE_TIME_DATE và CONFIG_MBEDTLS_CERTIFICATE_BUNDLE để gửi HTTPS có kiểm tra chứng chỉ. Nếu dùng lại sdkconfig từ bản cũ, bật FREERTOS_GENERATE_RUN_TIME_STATS, FREERTOS_RUN_TIME_STATS_USING_ESP_TIMER và FREERTOS_RUN_TIME_COUNTER_TYPE_U64 trong menuconfig như sdkconfig.defaults. Khi dùng máy khác, cài ESP-IDF v5.5.2 cho ESP32-C3 rồi vào terminal ESP-IDF và chạy `python setup.py`, `idf.py set-target esp32c3`, `idf.py build` và `idf.py -p COM7 flash monitor`. Đổi COM nếu cần. Script setup.py dùng lại private/access.txt nếu có. Mỗi bo mới nên có cặp mật khẩu riêng. Để đổi cặp mật khẩu, sửa các giá trị trong private/access.txt, chạy lại setup.py và nạp firmware mới. Flash thông thường giữ NVS.
 
 Kiểm thử Modbus, PLC và cấu hình trên máy có GCC
 

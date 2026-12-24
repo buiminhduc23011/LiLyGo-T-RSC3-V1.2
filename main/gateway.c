@@ -13,18 +13,22 @@
 #include "nvs_flash.h"
 #include "cJSON.h"
 #include "plc.h"
+#include "http_output.h"
+#include "firmware.h"
+#include "esp_app_desc.h"
 #include "indicator.h"
 #include "secrets.h"
 
 #define TAG "RSC3"
 #define NOW (esp_timer_get_time()/1000)
 static config_t config = {.plc=PLC_DEFAULTS,.ch={PORT_DEFAULTS(4001),PORT_DEFAULTS(4002)}};
+static uint32_t scan_revision;
 static config_t next; // Reuse boot scratch space in the serialized save handler.
 static bridge_t buses[2];
 static nvs_handle_t storage;
 static const char hotspot[] = "DBI.Gateway";
 static char hostname[32];
-static atomic_bool retry, restarting, ap_on, scanning;
+static atomic_bool retry, restarting, ap_on, scanning, firmware_ready;
 static esp_netif_t *sta;
 static unsigned direct_ip;
 static RTC_NOINIT_ATTR uint32_t provision;
@@ -249,6 +253,9 @@ static esp_err_t status(httpd_req_t *r) {
     int load=cpu_tenths;
     if (load>=0) cJSON_AddNumberToObject(root,"cpuLoad",load/10.0);
     else cJSON_AddNullToObject(root,"cpuLoad");
+    cJSON_AddNumberToObject(root,"scanRevision",scan_revision);
+    cJSON_AddItemToObject(root,"firmware",firmware_status());
+    cJSON_AddItemToObject(root,"httpOutput",http_output_status());
     cJSON_AddItemToObject(root,"reading",plc_status());
     cJSON_AddStringToObject(root,"ssid",config.ssid);
     cJSON_AddStringToObject(root,"hostname",hostname);
@@ -356,6 +363,16 @@ static esp_err_t web(httpd_req_t *r) {
         httpd_resp_set_type(r,"image/svg+xml");
         return httpd_resp_sendstr(r,logo);
     }
+    if (!strcmp(r->uri,"/api/data")) {
+        if (httpd_req_get_hdr_value_str(r,"X-API-Key",auth,sizeof(auth))!=ESP_OK ||
+            !http_api_allowed(auth))
+            return httpd_resp_send_err(r,HTTPD_403_FORBIDDEN,"API disabled or invalid key");
+        cJSON *data=plc_api_data();
+        if (data) return send_json(r,data);
+        httpd_resp_set_status(r,"503 Service Unavailable");
+        httpd_resp_set_type(r,"application/json");
+        return httpd_resp_sendstr(r,"{\"error\":\"No completed scan\"}");
+    }
     if (!strcmp(r->uri,"/feed")) {
         if (!config.plc.enabled || !config.plc.token[0] ||
             httpd_req_get_hdr_value_str(r,"X-DBI-Feed",auth,sizeof(auth))!=ESP_OK ||
@@ -365,6 +382,8 @@ static esp_err_t web(httpd_req_t *r) {
     }
     bool signed_in=authenticated(r);
     if (!strcmp(r->uri,"/")) {
+        if (firmware_ready && !restarting)
+            httpd_resp_set_hdr(r,"X-Gateway-Version",esp_app_get_description()->version);
         httpd_resp_set_type(r,"text/html; charset=utf-8");
         return httpd_resp_sendstr(r,signed_in ? page : login_page);
     }
@@ -375,9 +394,25 @@ static esp_err_t web(httpd_req_t *r) {
     }
     if (r->method == HTTP_GET) return status(r);
     static char body[18432]; // Serialized by the HTTP server task.
-    if (restarting || !r->content_len || r->content_len>=sizeof(body) ||
+    if (restarting || !r->content_len ||
         httpd_req_get_hdr_value_str(r,"X-RSC3",auth,sizeof(auth))!=ESP_OK || strcmp(auth,"1"))
         return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"Invalid request");
+    if (!strcmp(r->uri,"/firmware")) {
+        if (!firmware_ready || httpd_req_get_hdr_value_str(r,"Content-Type",auth,sizeof(auth))!=ESP_OK ||
+            strcmp(auth,"application/octet-stream")) {
+            httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"not_ready");
+            return ESP_FAIL;
+        }
+        const char *error=firmware_install(r,body,sizeof(body));
+        if (error) {
+            httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,error);
+            return ESP_FAIL;
+        }
+        restarting=true;
+        return httpd_resp_sendstr(r,"REBOOT");
+    }
+    if (r->content_len>=sizeof(body))
+        return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"Request too large");
     int n=0;
     while (n<r->content_len) {
         int got=httpd_req_recv(r,body+n,r->content_len-n);
@@ -387,12 +422,44 @@ static esp_err_t web(httpd_req_t *r) {
     if (!strcmp(r->uri,"/scan")) return scan_networks(r);
     body[n]=0;
     cJSON *root=cJSON_ParseWithOpts(body,NULL,true);
+    if (!strcmp(r->uri,"/http-output")) {
+        bool saved=http_output_save(root,storage);
+        cJSON_Delete(root);
+        if (!saved) return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"Cannot apply HTTP settings");
+        return send_json(r,http_output_status());
+    }
     next=config;
-    bool valid=parse(root,&next);
+    bool scan_only=!strcmp(r->uri,"/modbus");
+    bool valid=scan_only ?
+        cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(root,"revision"))==scan_revision &&
+        plc_parse_scan(root,&next) : parse(root,&next);
     cJSON_Delete(root);
     if (!valid) return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"Invalid settings");
+    if (scan_only && !memcmp(&config.plc,&next.plc,sizeof(plc_t)))
+        return httpd_resp_sendstr(r,"UNCHANGED");
     if (nvs_set_blob(storage,"config",&next,sizeof(next))!=ESP_OK || nvs_commit(storage)!=ESP_OK)
         return httpd_resp_send_500(r);
+    if (scan_only) {
+        if (!plc_apply(&config.plc,&next.plc)) {
+            // Keep the previous map on reboot if a busy transaction prevented the swap.
+            if (nvs_set_blob(storage,"config",&config,sizeof(config))!=ESP_OK || nvs_commit(storage)!=ESP_OK)
+                ESP_LOGE(TAG,"Could not restore scanner settings");
+            return httpd_resp_send_500(r);
+        }
+        scan_revision++;
+        return httpd_resp_sendstr(r,"APPLIED");
+    }
+    // The scanner can also swap the JSON identity, group and format in place.
+    if (!memcmp(&config,&next,offsetof(config_t,plc)) &&
+        !memcmp((const char *)&config.plc+offsetof(plc_t,mqtt),
+                (const char *)&next.plc+offsetof(plc_t,mqtt),offsetof(plc_t,format)-offsetof(plc_t,mqtt)) &&
+        !memcmp((const char *)&config.plc+offsetof(plc_t,broker),
+                (const char *)&next.plc+offsetof(plc_t,broker),offsetof(plc_t,points)-offsetof(plc_t,broker)) &&
+        (!config.plc.mqtt || config.plc.enabled==next.plc.enabled) &&
+        plc_apply(&config.plc,&next.plc)) {
+        scan_revision++;
+        return httpd_resp_sendstr(r,"APPLIED");
+    }
     if (ap_on || memcmp(&config.network,&next.network,sizeof(config.network)) || strcmp(next.ssid,config.ssid) || strcmp(next.password,config.password))
         provision=0x52534333;
     restarting=true;
@@ -434,20 +501,26 @@ static void web_start(void) {
     cfg.stack_size=12288;
     cfg.lru_purge_enable=true;
     cfg.max_open_sockets=5;
+    cfg.max_uri_handlers=12;
     ESP_ERROR_CHECK(httpd_start(&server,&cfg));
     httpd_uri_t endpoints[]={
         {.uri="/",.method=HTTP_GET,.handler=web},
         {.uri="/logo.svg",.method=HTTP_GET,.handler=web},
+        {.uri="/api/data",.method=HTTP_GET,.handler=web},
+        {.uri="/http-output",.method=HTTP_POST,.handler=web},
         {.uri="/feed",.method=HTTP_GET,.handler=web},
         {.uri="/status",.method=HTTP_GET,.handler=web},
         {.uri="/login",.method=HTTP_POST,.handler=session_request},
         {.uri="/logout",.method=HTTP_POST,.handler=session_request},
         {.uri="/scan",.method=HTTP_POST,.handler=web},
+        {.uri="/firmware",.method=HTTP_POST,.handler=web},
+        {.uri="/modbus",.method=HTTP_POST,.handler=web},
         {.uri="/save",.method=HTTP_POST,.handler=web}
     };
     for (size_t i=0;i<sizeof(endpoints)/sizeof(endpoints[0]);i++) ESP_ERROR_CHECK(httpd_register_uri_handler(server,&endpoints[i]));
     ESP_LOGI(TAG,"HTTP ready, HTML %u bytes, SVG %u bytes",(unsigned)strlen(page),(unsigned)strlen(logo));
     bool locked=check_http(false), login_ok=check_http(true);
+    firmware_ready=firmware_confirm(locked && login_ok);
     ESP_LOGI(TAG,"HTTP self-test: status protected %s, login page %s",
              locked ? "OK":"FAIL",login_ok ? "OK":"FAIL");
 }
@@ -473,6 +546,7 @@ void app_main(void) {
         buses[i].cfg=config.ch[i];
         start_bridge(&buses[i]);
     }
+    http_output_init(storage);
     plc_start(&config.plc,buses);
     sample_cpu();
     web_start();

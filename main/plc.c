@@ -1,4 +1,5 @@
 #include "plc.h"
+#include "http_output.h"
 #include "scan.h"
 #include "text_value.h"
 #include "mqtt_client.h"
@@ -18,7 +19,12 @@ static atomic_bool connected;
 static atomic_uint published, failures;
 // One worker owns staging. The HTTP task copies the last complete scan under a mutex.
 static sample_t latest, staging;
-static SemaphoreHandle_t lock;
+static SemaphoreHandle_t lock, scan_lock;
+static TaskHandle_t worker;
+static atomic_bool changing;
+static bool reset_bus;
+
+static bool cancelled(void) { return changing; }
 
 static bool identifier(const char *s) {
     if (!*s) return false;
@@ -135,6 +141,15 @@ bool plc_parse(cJSON *obj, config_t *next) {
     if (!string(obj,"password",c->password,sizeof(c->password),true) ||
         !string(obj,"token",c->token,sizeof(c->token),true)) return false;
     if (!c->socketio&&!c->opc) memset(c->token,0,sizeof(c->token));
+    return plc_parse_scan(obj,next);
+}
+
+// The Modbus endpoint may only change scanner settings and the register map.
+bool plc_parse_scan(cJSON *obj,config_t *next) {
+    plc_t *c=&next->plc;
+    if (!integer(obj,"enabled",1,&c->enabled) ||
+        !integer(obj,"interval",3600000,&c->interval) ||
+        !integer(obj,"timeout",5000,&c->timeout)) return false;
     cJSON *devices=cJSON_GetObjectItemCaseSensitive(obj,"devices");
     if (!cJSON_IsArray(devices)||(c->device_count=cJSON_GetArraySize(devices))>DEVICE_LIMIT) return false;
     memset(c->devices,0,sizeof(c->devices));
@@ -219,6 +234,11 @@ static const sample_t *snapshot(void) {
         xSemaphoreGive(lock);
     }
     return &copy;
+}
+
+cJSON *plc_api_data(void) {
+    const sample_t *s=snapshot();
+    return cfg->enabled && s->cycle ? message(s,true) : NULL;
 }
 
 cJSON *plc_status(void) {
@@ -315,38 +335,59 @@ static int exchange_serial(int index,uint8_t *req,uint8_t *res) {
 static void run(void *arg) {
     sample_t *s=&staging;
     bool started=false;
-    scanner_t bus={.fd=-1,.open=open_plc,.disconnect=disconnect_plc,.tcp=exchange_tcp,.rtu=exchange_serial};
+    scanner_t bus={.fd=-1,.cancelled=cancelled,.open=open_plc,.disconnect=disconnect_plc,.tcp=exchange_tcp,.rtu=exchange_serial};
     for (;;) {
+        xSemaphoreTake(scan_lock,portMAX_DELAY);
+        if (reset_bus) {
+            if (bus.fd>=0) bus.disconnect(bus.fd);
+            bus.fd=-1;
+            bus.peer=NULL;
+            reset_bus=false;
+        }
+        if (!cfg->enabled) {
+            xSemaphoreGive(scan_lock);
+            ulTaskNotifyTake(pdTRUE,portMAX_DELAY);
+            continue;
+        }
         int64_t begin=esp_timer_get_time()/1000;
         bus.online=lan_ip || ports[0].direct_ip;
         if (client && !started && bus.online)
             started=esp_mqtt_client_start(client)==ESP_OK;
         scan_once(&bus,cfg,s);
+        if (changing) {
+            xSemaphoreGive(scan_lock);
+            ulTaskNotifyTake(pdTRUE,portMAX_DELAY);
+            continue;
+        }
         s->completed=esp_timer_get_time()/1000;
         xSemaphoreTake(lock,portMAX_DELAY);
         latest=*s;
         xSemaphoreGive(lock);
-        if (client && connected) {
+        unsigned version=http_output_due();
+        bool publish=client && connected;
+        if (publish || version) {
             cJSON *obj=message(s,true);
             char *body=cJSON_PrintUnformatted(obj);
             cJSON_Delete(obj);
-            if (!body || esp_mqtt_client_enqueue(client,cfg->topic,body,0,cfg->qos,cfg->retain,true)<0)
-                failures++;
-            else if (!cfg->qos) published++;
-            free(body);
+            if (publish) {
+                if (!body || esp_mqtt_client_enqueue(client,cfg->topic,body,0,cfg->qos,cfg->retain,true)<0)
+                    failures++;
+                else if (!cfg->qos) published++;
+            }
+            if (version) http_output_send(version,body);
+            else free(body);
         }
         int64_t delay=cfg->interval-(esp_timer_get_time()/1000-begin);
-        vTaskDelay(pdMS_TO_TICKS(delay>20?delay:20));
+        xSemaphoreGive(scan_lock);
+        ulTaskNotifyTake(pdTRUE,pdMS_TO_TICKS(delay>20?delay:20));
     }
 }
 
-void plc_start(const plc_t *c,bridge_t *buses) {
-    cfg=c;
-    ports=buses;
-    if (!c->enabled) return;
-    lock=xSemaphoreCreateMutex();
-    if (!lock) { failures++; return; }
-    if (c->mqtt) {
+static void start_worker(const plc_t *c) {
+    if (!lock) lock=xSemaphoreCreateMutex();
+    if (!scan_lock) scan_lock=xSemaphoreCreateMutex();
+    if (!lock || !scan_lock) { failures++; return; }
+    if (c->mqtt && !client) {
         esp_mqtt_client_config_t settings={
             .broker.address.hostname=c->broker,
             .broker.address.port=c->broker_port,
@@ -360,5 +401,41 @@ void plc_start(const plc_t *c,bridge_t *buses) {
         if (client) esp_mqtt_client_register_event(client,MQTT_EVENT_ANY,mqtt_event,NULL);
         else failures++;
     }
-    if (xTaskCreate(run,"plc",6144,NULL,5,NULL)!=pdPASS) failures++;
+    if (xTaskCreate(run,"plc",6144,NULL,5,&worker)!=pdPASS) failures++;
+}
+
+void plc_start(const plc_t *c,bridge_t *buses) {
+    cfg=c;
+    ports=buses;
+    if (c->enabled) start_worker(c);
+}
+
+// Only the HTTP task changes configuration. Never swap a map mid-transaction.
+bool plc_apply(plc_t *active,const plc_t *next) {
+    if (!worker) {
+        if (active->enabled) return false;
+        if (next->enabled) {
+            // Start suspended on the old, disabled map before committing the swap.
+            start_worker(active);
+            if (!worker) return false;
+        } else {
+            *active=*next;
+            return true;
+        }
+    }
+    changing=true;
+    if (xSemaphoreTake(scan_lock,pdMS_TO_TICKS(6000))!=pdTRUE) {
+        changing=false;
+        xTaskNotifyGive(worker);
+        return false;
+    }
+    *active=*next;
+    reset_bus=true;
+    xSemaphoreTake(lock,portMAX_DELAY);
+    memset(&latest,0,sizeof(latest));
+    xSemaphoreGive(lock);
+    changing=false;
+    xTaskNotifyGive(worker);
+    xSemaphoreGive(scan_lock);
+    return true;
 }

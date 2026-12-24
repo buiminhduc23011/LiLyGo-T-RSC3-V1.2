@@ -53,13 +53,24 @@ async function test(browser) {
     errors.push(e);
   });
   page.on("dialog", (d) => d.accept());
+  const scans = [], webSaves = [];
+  let uploads = 0, newVersion = "";
+  status.firmware = {version:"1.9.0",project:"rsc3_gateway",slot:"ota_0",maxSize:0x1f0000};
   let saved,
     login = true;
   await page.route("http://gateway.test/**", (route) => {
     const req = route.request(),
       url = new URL(req.url()).pathname;
     switch (url) {
+      case "/firmware":
+        assert.equal(req.headers()["x-rsc3"], "1");
+        assert.equal(req.headers()["content-type"], "application/octet-stream");
+        assert.equal(req.postDataBuffer().length, 8192);
+        if (++uploads === 1) return route.fulfill({status:400,body:"verify"});
+        newVersion = "1.10.0";
+        return route.fulfill({body:"REBOOT"});
       case "/":
+        if (newVersion) return route.fulfill({headers:{"X-Gateway-Version":newVersion},body:"Login"});
         return route.fulfill({ path: login ? "main/login.html" : "main/index.html" });
       case "/logo.svg":
         return route.fulfill({ path: "main/logo.svg" });
@@ -72,6 +83,25 @@ async function test(browser) {
         return route.fulfill({
           json: [{ hex: Buffer.from("Xưởng").toString("hex"), rssi: -50, channel: 6, supported: true }],
         });
+      case "/http-output": {
+        const {secret, key, ...options} = req.postDataJSON();
+        webSaves.push(options);
+        status.httpOutput = {...options, hasKey: !!key, hasSecret: !!secret, code: 202, sent: 3, failed: 1, skipped: 0};
+        return route.fulfill({json:status.httpOutput});
+      }
+      case "/modbus": {
+        const scan = req.postDataJSON();
+        assert.deepEqual(Object.keys(scan).sort(), ["devices","enabled","interval","points","revision","timeout"]);
+        assert.equal(scan.revision, status.scanRevision ?? 0);
+        scans.push(scan);
+        const points = scan.points.map(p => typeof p === "string" ?
+          Object.fromEntries(["key","owner","fc","offset","type","order","scale","bias","size"]
+            .map((k,i) => [k,JSON.parse(p)[i]])) : p);
+        status.plc = {...status.plc, ...scan, points};
+        status.scanRevision = scan.revision + 1;
+        status.reading = {requests: 0, message: {cycle: 0, data: {}}};
+        return route.fulfill({body:"APPLIED"});
+      }
       case "/save":
         saved = req.postDataJSON();
         return route.fulfill({ body: "OK" });
@@ -90,6 +120,8 @@ async function test(browser) {
   await page.fill("#password", "test");
   await page.click("#submit");
   await page.waitForSelector('#host:text("RSC3-BA58CE")');
+  const emptyPlc = await page.evaluate(() => defaults);
+  status.plc = emptyPlc;
   // Feed a minute of deterministic counters without waiting a minute in CI.
   await page.evaluate(() => {
     const d = structuredClone(current);
@@ -118,7 +150,7 @@ async function test(browser) {
   assert(!(await page.isVisible("#bar")));
   for (const width of [320, 390, 768, 1024, 1366]) {
     await page.setViewportSize({ width, height: 860 });
-    for (const tab of ["overview", "plc", "outputs", "serial", "wifi", "profiles"]) {
+    for (const tab of ["overview", "plc", "outputs", "serial", "wifi", "profiles", "firmware"]) {
       await go(tab);
       assert(
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
@@ -127,6 +159,37 @@ async function test(browser) {
       if (width === 390 && tab === "overview") await shot("mobile");
     }
   }
+  await go("outputs");
+  await page.selectOption("#httpPush", "1");
+  await page.fill("#httpUrl", "ftp://bad/path");
+  await page.click("#save");
+  assert.equal(webSaves.length, 0);
+  await page.click("#notice");
+  await page.fill("#httpUrl", "https://example.com/hook");
+  await page.selectOption("#httpMethod", "2");
+  await page.selectOption("#httpAuth", "1");
+  await page.fill("#httpSecret", "test-token");
+  await page.fill("#httpPeriod", "5000");
+  await page.click("#newApiKey");
+  assert.equal((await page.inputValue("#apiKey")).length, 48);
+  await page.click("#save");
+  await page.waitForSelector("#bar",{state:"hidden"});
+  assert.equal(webSaves.length, 1);
+  assert.equal(webSaves[0].method, 2);
+  assert.equal(webSaves[0].period, 5000);
+  assert.equal(await page.inputValue("#httpSecret"), "");
+  assert.equal(await page.inputValue("#apiKey"), "");
+  assert.equal(await page.innerText("#httpState"), "Dừng quét");
+  assert.match(await page.innerText("#httpMetrics"), /3 đã gửi/);
+  assert.match(await page.innerText("#apiExample"), /GET http:\/\/gateway.test\/api\/data/);
+  await page.click("#notice");
+  await shot("http-output");
+  await page.fill("#httpUrl", "https://example.org/new");
+  await page.click("#save");
+  assert.equal(webSaves.length, 1);
+  await page.click("#notice");
+  await page.click("#undo");
+  assert.equal(await page.inputValue("#httpUrl"), "https://example.com/hook");
   await go("plc");
   await page.click("#newDevice");
   await page.selectOption("#source", "1");
@@ -218,6 +281,7 @@ async function test(browser) {
   assert.equal(saved.plc.mqtt, 1);
   assert.equal(saved.network.address, "192.168.1.88");
   assert.equal(saved.ports[0].readonly, 1);
+  status.plc = emptyPlc;
   await page.reload();
   await go("wifi");
   await page.selectOption("#networkMode", "2");
@@ -253,9 +317,10 @@ async function test(browser) {
   await page.waitForSelector("#points tbody tr:nth-child(128)");
   await page.click("#notice");
   await page.click("#save");
-  await page.waitForSelector('#notice:text("Đã lưu")');
-  assert.equal(saved.plc.points.length, 128);
-  assert.deepEqual(JSON.parse(saved.plc.points[127]), ["tag128", 0, 3, 2032, 15, 0, 1, 0, 32]);
+  await page.waitForFunction(() => current.plc?.points.length === 128 && !saving);
+  assert.equal(scans.at(-1).points.length, 128);
+  assert.deepEqual(JSON.parse(scans.at(-1).points[127]), ["tag128", 0, 3, 2032, 15, 0, 1, 0, 32]);
+  status.plc = emptyPlc;
   console.log("128 points / 2048 registers: bulk entry, UTF-16 validation, compact save passed");
   await page.reload();
   await go("plc");
@@ -288,23 +353,112 @@ async function test(browser) {
   status.ports = saved.ports.map((p, i) => ({ ...status.ports[i], ...p }));
   status.plc = saved.plc;
   status.plc.points = saved.plc.points.map(({ owner, ...row }) => ({ owner, ...row }));
-  status.reading = {message:{cycle:2,data:{"meter.value":42,"pump.value":17}}};
+  status.reading = {requests:4,message:{cycle:2,data:{"meter.value":42,"pump.value":17}}};
   await page.reload();
+  await page.waitForSelector("#registerEditor");
+  await go("outputs");
+  assert.match(await page.innerText("#httpState"), /202/);
+  await shot("http-live");
   await go("plc");
-  assert.match(await page.innerText("#values"), /42/);
+  assert.equal(await page.inputValue("#deviceName"), "meter2");
+  await page.selectOption("#deviceList", "0");
+  assert.equal(await page.innerText(".reading"), "17");
+  assert.equal(await page.locator("#plc table").count(), 1);
   await page.selectOption("#deviceList","1");
   assert(await page.isHidden("#bar"));
+  assert.equal(await page.innerText(".reading"), "42");
+  await page.fill('[data-k="offset"]', "35");
+  assert.equal(await page.innerText(".quality"), "Chưa lưu");
+  assert.equal(await page.innerText(".reading"), "—");
+  assert(await page.isVisible("#bar"));
+  await page.click("#save");
+  await page.waitForSelector('.quality:text("Chờ đọc")');
+  assert.equal(await page.inputValue("#deviceName"), "meter");
+  status.reading = {requests:4,message:{cycle:3,data:{"meter.value":0}}};
+  await page.waitForSelector('.quality:text("Tốt")');
+  assert.equal(await page.innerText(".reading"), "0");
+  assert(await page.isHidden("#bar"));
+  const count = scans.length;
+  await page.fill("#interval", "500");
+  await page.fill("#timeout", "750");
+  await page.waitForTimeout(1300);
+  assert.equal(scans.length, count);
+  assert.equal(status.plc.interval, 2000);
+  await page.click("#save");
+  await page.waitForSelector("#bar", { state: "hidden" });
+  assert.equal(scans.length, count + 1);
+  assert.equal(status.plc.interval, 500);
+  assert.equal(status.plc.timeout, 750);
+  assert.match(await page.innerText("#scanState"), /500 ms.*750 ms/);
+  status.reading = {requests:4,message:{cycle:4,data:{"meter.value":0}}};
+  await page.waitForSelector('.quality:text("Tốt")');
+  await page.selectOption("#deviceList", "2");
+  assert.equal(await page.innerText(".quality"), "Lỗi đọc");
+  await page.selectOption("#deviceList", "1");
   for (const width of [320, 390, 768, 1366]) {
     await page.setViewportSize({ width, height: 860 });
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "devices " + width);
+    assert(await page.locator(".reading").isVisible());
+    if (width === 1366) assert(await page.locator("#points").evaluate(t => t.offsetWidth <= t.parentElement.clientWidth));
+    if (width === 320) {
+      await page.locator(".reading").scrollIntoViewIfNeeded();
+      await shot("small-plc");
+    }
   }
+  await page.evaluate(() => render({ ...current, reading: { requests: 4, message: {cycle: 4, data: {"meter.value": "X".repeat(250)}} } }));
+  assert(await page.locator("#points").evaluate(t => t.scrollWidth <= t.clientWidth + 1));
+  await page.evaluate(() => poll());
   await shot("devices");
+  await go("wifi");
+  await page.fill("#ssid", "draft-only");
+  await go("plc");
+  const previous = scans.length;
+  await page.click("#add");
+  await page.locator('[data-k="key"]').last().fill("level");
+  await page.click("#save");
+  await page.waitForFunction(() => current.plc.points.some(p => p.key === "level") && !saving);
+  assert.equal(scans.length, previous + 1);
+  assert.equal(await page.inputValue("#ssid"), "draft-only");
+  assert.equal(await page.inputValue("#deviceName"), "meter");
+  await page.click("#undo");
+  assert.equal(await page.locator("#points tbody tr").count(), 2);
   await page.click("#removeDevice");
   assert.equal(await page.inputValue("#deviceName"), "meter2");
   assert.equal(await page.inputValue('[data-k="offset"]'), "32");
-  await page.click("#undo");
-  assert.equal(await page.locator("#deviceList option").count(), 4);
+  await page.click("#save");
+  await page.waitForFunction(() => current.plc.devices.length === 3 && !saving);
+  assert.equal(await page.locator("#deviceList option").count(), 3);
   console.log("Mixed devices, duplicate IDs, saved readings, deletion and undo passed");
+  await go("firmware");
+  assert.match(await page.innerText("#fwBrand"), /1[.]9[.]0/);
+  await shot("firmware");
+  const bin = Buffer.alloc(8192);
+  bin[0] = 0xe9;
+  bin.writeUInt16LE(5,12);
+  bin[23] = 1;
+  bin.writeUInt32LE(0xabcd5432,32);
+  bin.write("1.9.0",48);
+  bin.write("rsc3_gateway",80);
+  const choose = buffer => page.setInputFiles("#fwFile", {name:"app.bin",mimeType:"application/octet-stream",buffer});
+  await choose(Buffer.alloc(8192));
+  await page.waitForSelector('#fwState:text("ESP32-C3")');
+  await choose(bin);
+  await page.waitForSelector('#fwState:text("mới hơn")');
+  assert.equal(uploads,0);
+  bin.write("1.10.0",48);
+  await choose(bin);
+  await page.waitForSelector('#fwState:text("thất bại")');
+  assert.equal(uploads,1);
+  await page.locator("#fwDrop").evaluate((el,bytes) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File([new Uint8Array(bytes)],"release.bin"));
+    el.dispatchEvent(new DragEvent("drop",{bubbles:true,cancelable:true,dataTransfer}));
+  },Array.from(bin));
+  await page.waitForSelector("#fwReturn",{timeout:8500});
+  assert.equal(uploads,2);
+  assert.equal(await page.innerText("#fwPercent"),"100%");
+  assert.match(await page.innerText("#fwCurrent"),/1[.]10[.]0/);
+  console.log("OTA rejected invalid, same and corrupted files; drag/drop and boot confirmation passed");
   assert.deepEqual(errors, []);
   console.log("Chrome UI passed: login, 5 widths, profiles, Modbus, scan, static IPv4 and direct AP");
 }

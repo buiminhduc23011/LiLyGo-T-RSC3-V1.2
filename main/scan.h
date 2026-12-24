@@ -13,6 +13,7 @@ typedef struct {
     int fd;
     uint16_t tx;
     bool online;
+    bool (*cancelled)(void);
     const device_t *peer;
     int (*open)(const device_t *);
     void (*disconnect)(int);
@@ -20,7 +21,7 @@ typedef struct {
     int (*rtu)(int,uint8_t *,uint8_t *);
 } scanner_t;
 
-// Configuration is immutable and validated before starting the worker.
+// Keep the validated configuration stable for the duration of a scan.
 static inline void scan_once(scanner_t *bus,const plc_t *cfg,sample_t *s) {
     int fd=bus->fd;
     if (!bus->online && fd>=0) { bus->disconnect(fd); fd=-1; }
@@ -31,6 +32,7 @@ static inline void scan_once(scanner_t *bus,const plc_t *cfg,sample_t *s) {
     bool single=false;
     int retry_until=0;
     for (int i=0;i<cfg->count;) {
+        if (bus->cancelled && bus->cancelled()) break;
         const point_t *p=cfg->points+i;
         int quantity=word_count(p),end=i+1;
         if (i>=retry_until) single=false;
