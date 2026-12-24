@@ -1,0 +1,9 @@
+backups/
+__pycache__/
+.vscode/
+sdkconfig*
+!sdkconfig.defaults
+main/secrets.h
+private/
+build/
+managed_components/

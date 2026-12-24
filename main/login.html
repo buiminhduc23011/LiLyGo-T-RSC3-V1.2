@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="vi"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Đăng nhập · DBI.Gateway</title>
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eef3f5;color:#132f35;font:16px/1.5 "Segoe UI",sans-serif;display:grid;place-items:center;min-height:100vh;min-height:100dvh;padding:24px}
+main{display:grid;grid-template-columns:46% 54%;width:min(900px,100%);border-radius:20px;overflow:hidden;background:white;box-shadow:0 18px 60px #0a354317;border:1px solid #dce4e7}
+aside{position:relative;background:#102f35;color:white;padding:40px;display:flex;flex-direction:column;justify-content:space-between;min-height:500px}
+.brand{display:flex;align-items:center;gap:13px;font-size:22px;font-weight:650;letter-spacing:-.6px}
+.diagram{width:100%;display:block}
+small{font:13px Consolas,monospace;letter-spacing:1px;color:#bcdbdd}
+form{align-self:center;padding:52px clamp(30px,5vw,60px)}
+h1{font-size:32px;line-height:1.2;letter-spacing:-1px;margin:0 0 8px}
+p{margin:0 0 28px;color:#506571;font-size:15px}
+label{display:block;font-size:14px;font-weight:600;margin:18px 0 7px}
+input,button{font:inherit;border-radius:9px;min-height:48px}
+input{width:100%;padding:10px 14px;border:1px solid #afc2c8;color:inherit}
+input:focus,button:focus-visible{outline:3px solid #b3d2ff;border-color:#2563eb}
+button{cursor:pointer;border:0;color:white;background:#215ada;font-weight:600}
+button:hover{background:#1647b8}
+button:disabled{opacity:.7;cursor:wait}
+.field{position:relative}
+#password{padding-right:50px}
+#eye{position:absolute;right:2px;top:2px;display:grid;place-items:center;width:44px;min-height:44px;background:transparent;color:#405c68}
+#eye:hover{color:#215ada}
+#submit{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;margin-top:26px}
+#error{color:#a42622;font-size:14px;margin-top:14px}
+#error:empty{display:none}
+@media(max-width:700px){body{padding:16px}main{display:block;max-width:430px}aside{min-height:0;padding:22px 24px;flex-direction:row;align-items:center}.diagram{display:none}form{padding:32px 24px 36px}h1{font-size:28px}.brand{font-size:18px;gap:9px}.brand img{width:36px;height:36px}small{font-size:11px}.variant{display:none}}
+</style></head>
+<body><main>
+<aside>
+<div class="brand"><img src="/logo.svg" width="46" height="46" alt="">DBI.Gateway</div>
+<svg class="diagram" viewBox="0 0 340 265" fill="none" aria-hidden="true">
+<defs><pattern id="grid" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#46767c"/></pattern></defs>
+<rect width="340" height="265" fill="url(#grid)" opacity=".56"/>
+<g stroke="#70d9cf" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<path d="M133 38Q170 7 207 38M145 50Q170 29 195 50M157 62Q170 51 183 62"/>
+<circle cx="170" cy="71" r="3" fill="#70d9cf"/>
+<path d="M170 79V98M130 168V192H70V217M210 168V192H270V217"/>
+<rect x="85" y="98" width="170" height="70" rx="10" fill="#163f48"/>
+<path d="M100 115h43m-43 9h43m-43 9h43m-43 9h43" stroke="#51848c"/>
+<path d="M172 142h27v12h-27zm38 0h27v12h-27z"/>
+<circle cx="231" cy="117" r="4" fill="#83f4c4"/>
+<circle cx="70" cy="217" r="4" fill="#102f35"/><circle cx="270" cy="217" r="4" fill="#102f35"/>
+</g>
+<g font-family="Consolas,monospace" font-size="14" text-anchor="middle" fill="#bfe9e9"><text x="70" y="244">RS232</text><text x="270" y="244">RS485</text></g>
+</svg>
+<small>T-RSC3<span class="variant"> &nbsp; / &nbsp; ESP32-C3</span></small>
+</aside>
+<form id="login" method="post" action="/login">
+<h1>Đăng nhập</h1>
+<p>Quản lý kết nối Wi-Fi và các cổng nối tiếp.</p>
+<label for="username">Tên đăng nhập</label>
+<input id="username" name="username" required autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32" placeholder="Nhập tên đăng nhập">
+<label for="password">Mật khẩu</label>
+<div class="field"><input id="password" name="password" type="password" required autocomplete="current-password" maxlength="63" placeholder="Nhập mật khẩu">
+<button id="eye" type="button" aria-label="Hiện mật khẩu" aria-pressed="false"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12Q12 -4 22 12Q12 28 2 12Z"/><circle cx="12" cy="12" r="3"/><path id="slash" d="M3 3L21 21" visibility="hidden"/></svg></button></div>
+<div id="error" role="alert"></div>
+<button id="submit">Đăng nhập <svg width="20" height="20" viewBox="0 0 20 20" stroke="currentColor" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M2 10H17M11 4L17 10L11 16"/></svg></button>
+</form></main>
+<script>
+const $=id=>document.getElementById(id), pass=$('password');
+$('eye').onclick=()=>{
+ const visible=pass.type==='password';
+ pass.type=visible?'text':'password';
+ $('slash').setAttribute('visibility',visible?'visible':'hidden');
+ $('eye').setAttribute('aria-pressed',String(visible));
+ $('eye').setAttribute('aria-label',visible?'Ẩn mật khẩu':'Hiện mật khẩu');
+};
+$('login').onsubmit=async event=>{
+ event.preventDefault();
+ $('error').textContent='';
+ $('submit').disabled=true;
+ try{
+  const res=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json','X-RSC3':'1'},body:JSON.stringify({username:$('username').value,password:pass.value})});
+  if(res.ok){pass.value='';location.replace('/');return}
+  if(res.status===401){$('error').textContent='Tên đăng nhập hoặc mật khẩu không đúng.';pass.select()}
+  else if(res.status===429)$('error').textContent='Đăng nhập sai nhiều lần. Vui lòng thử lại sau 30 giây.';
+  else throw Error();
+ }catch{$('error').textContent='Không thể kết nối với gateway. Vui lòng thử lại.'}
+ $('submit').disabled=false;
+};
+</script></body></html>

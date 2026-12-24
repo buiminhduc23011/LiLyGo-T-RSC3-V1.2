@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="vi"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<title>DBI.Gateway · Bộ chuyển đổi nối tiếp</title>
+<style>
+:root{--ink:#132f35;--line:#cdd9d8;--green:#006b57;--muted:#4c6669;--paper:#f3f6f4}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 "Segoe UI",sans-serif}
+main,header>div{width:min(990px,92%);margin:auto}
+header{background:#102f35;color:white}
+header>div,.row,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header>div{min-height:68px;padding:12px 0}
+.brand{display:flex;align-items:center;gap:12px;font-size:18px;font-weight:650}
+code,output,.id,b{font:600 14px Consolas,monospace}
+.id{color:#b7d8d4;letter-spacing:1px}
+#logout{padding:6px 12px;font-size:14px;min-height:38px;color:white;background:transparent;border-color:#709298}
+#logout:hover{background:#27515a}
+main{padding:30px 0}
+h1,h2,p{margin:0}
+h1{font-size:clamp(24px,4vw,34px);letter-spacing:-1px}
+h2{font-size:19px;letter-spacing:-.4px}
+p,small{color:var(--muted)}
+small{font-size:13px}
+section{background:white;border:1px solid var(--line);border-radius:12px;padding:22px;margin-top:18px}
+.online{color:var(--green);background:#ddf5eb}
+.tag{padding:5px 11px;border-radius:30px;font-size:13px;font-weight:600;background:#edf1f1;color:#455e61}
+.tag.online{background:#ddf5eb;color:var(--green)}
+.tag.warn{background:#fff0cc;color:#834709}
+.tag:before{content:"";display:inline-block;width:7px;height:7px;border-radius:100%;background:currentColor;margin-right:7px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}
+label{display:block;font-size:14px;font-weight:600}
+input,select,button{font:inherit;color:inherit;padding:10px 12px;border:1px solid #adbfbe;border-radius:7px;width:100%;margin-top:5px;background:white;font-weight:400;min-height:44px}
+button{cursor:pointer;font-weight:600;width:auto;margin:0}
+:focus-visible{outline:3px solid #32b392;outline-offset:2px}
+button:hover{filter:brightness(.94)}
+button:disabled{opacity:.55;cursor:wait}
+.primary{background:var(--green);color:white;border:0;padding:12px 22px}
+.stats{display:flex;justify-content:space-between;gap:6px;margin-top:20px;padding-top:13px;border-top:1px dashed var(--line)}
+.stats span{font-size:12px;color:var(--muted)}
+output{display:block;color:var(--ink);margin-top:3px}
+#ip{color:var(--green);font:600 18px Consolas,monospace;overflow-wrap:anywhere}
+#notice{padding:12px 16px;background:#fff1ca;color:#754606;border-radius:7px;margin-top:15px}
+footer{margin:20px 0 8px}footer p{max-width:610px;font-size:14px}
+#net{padding:10px 0 0}
+.check{display:flex;align-items:center;gap:8px;font-weight:400;margin-top:10px}
+.check input{width:17px;min-height:17px;margin:0;accent-color:var(--green)}
+@media(max-width:740px){.grid{grid-template-columns:1fr;gap:0}section{padding:16px}.primary{width:100%}main{padding:18px 0}.id{font-size:12px}}
+</style></head>
+<body>
+<header><div><div class="brand"><img src="/logo.svg" width="42" height="42" alt="">DBI.Gateway</div><button id="logout">Đăng xuất</button></div></header>
+<main>
+<div class="row"><h1>Kết nối thiết bị</h1><span class="tag" id="state">Đang kiểm tra</span></div>
+<p id="uptime">Đang tải trạng thái từ gateway…</p>
+<div id="notice" role="status" hidden></div>
+<form id="settings" autocomplete="off">
+<section>
+<div class="row"><h2>Wi-Fi 2,4 GHz</h2><span id="ip"></span></div>
+<p id="net"></p>
+<div class="grid" style="margin-top:14px">
+<label>Tên mạng (SSID)<input id="ssid" maxlength="32" placeholder="Tên Wi-Fi của bạn" autocapitalize="none" spellcheck="false"></label>
+<label>Mật khẩu Wi-Fi<input id="password" type="password" autocomplete="new-password" minlength="8" maxlength="63" placeholder="8–63 byte"></label>
+</div>
+<label class="check"><input type="checkbox" id="show">Hiện mật khẩu vừa nhập</label>
+</section>
+<div id="channels" class="grid"></div>
+<footer><p>Cổng TCP chỉ mở trên mạng nội bộ khi bạn bật chế độ truyền. Chỉ sử dụng trên mạng tin cậy. Lưu sẽ ngắt các phiên đang kết nối.</p>
+<button class="primary" id="save" disabled>Lưu và khởi động lại</button></footer>
+<small>Bộ đếm tính từ lúc khởi động. RX là dữ liệu nhận từ thiết bị nối tiếp, TX là dữ liệu gửi đến thiết bị.</small>
+</form>
+</main>
+<script>
+const $=s=>document.getElementById(s), fields=['mode','port','baud','parity','stop'];
+const options=(items,values=false)=>items.map((s,i)=>'<option value="'+(values?s:i)+'">'+s+'</option>').join('');
+for(let i=0;i<2;i++){
+ const create=(key,title,control)=>'<label>'+title+control.replace('@','id="'+key+i+'"')+'</label>';
+ $('channels').insertAdjacentHTML('beforeend','<section><div class="row"><h2>'+['RS232','RS485'][i]+'</h2><span id="link'+i+'" class="tag">—</span></div><div class="fields">'+
+ create('mode','Chế độ','<select @>'+options(['Tắt','TCP ↔ Serial','Modbus TCP ↔ RTU'])+'</select>')+
+ create('port','Cổng TCP','<input @ type="number" min="1" max="65535" required>')+
+ create('baud','Tốc độ (baud)','<select @>'+options([1200,2400,4800,9600,19200,38400,57600,115200],true)+'</select>')+
+ create('parity','Chẵn lẻ','<select @>'+options(['Không','Chẵn','Lẻ'])+'</select>')+
+ '<label>Bit dữ liệu<input value="8" disabled></label>'+
+ create('stop','Bit dừng','<select @>'+options([1,2],true)+'</select>')+
+ '</div><div class="stats">'+['RX · byte','TX · byte','Lỗi'].map((v,j)=>'<span>'+v+'<output id="'+['rx','tx','errors'][j]+i+'">—</output></span>').join('')+'</div></section>');
+ $('mode'+i).onchange=()=>{if($('mode'+i).value==='2'&&$('port'+(1-i)).value!=='502')$('port'+i).value=502};
+}
+$('show').onchange=()=>{$('password').type=$('show').checked?'text':'password'};
+let hotspot='DBI.Gateway',loaded=false,saving=false,original='';
+function say(msg){$('notice').hidden=!msg;$('notice').textContent=msg}
+function tag(id,text,style){$(id).textContent=text;$(id).className='tag '+style}
+$('logout').onclick=async()=>{
+ $('logout').disabled=true;
+ try{
+  const res=await fetch('/logout',{method:'POST',headers:{'X-RSC3':'1'}});
+  if(!res.ok)throw Error();
+  location.replace('/');
+ }catch{say('Chưa đăng xuất được. Kiểm tra kết nối và thử lại.');$('logout').disabled=false}
+};
+addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
+async function poll(){
+ if(saving)return;
+ try{
+  const res=await fetch('/status',{cache:'no-store',signal:AbortSignal.timeout(5000)});
+  if(res.status===401){location.replace('/');return}
+  if(!res.ok)throw Error();
+  const d=await res.json();
+  if(saving)return;
+  hotspot=d.device;
+  tag('state',d.ip?'Đã vào mạng':d.ap?'Đang phát Wi-Fi':'Đang kết nối',d.ip?'online':'warn');
+  $('uptime').textContent='Hoạt động '+Math.floor(d.uptime/3600)+' giờ '+Math.floor(d.uptime/60%60)+' phút · '+(d.rssi?d.rssi+' dBm':'Cập nhật mỗi 3 giây');
+  $('ip').textContent=d.ip|| (d.ap?'192.168.4.1':'');
+  $('net').textContent=d.ip?'Trên mạng '+d.ssid+', mở http://'+d.ip+'/'+(d.ap?' • Hãy ghi lại IP trước khi điểm phát tắt.':''):
+    d.ssid?'Đang thử kết nối '+d.ssid+'. Kiểm tra lại tên mạng và mật khẩu nếu chờ quá lâu.':'Nhập mạng WPA2/WPA3 để lấy IP nội bộ. Bạn vẫn có thể lưu cấu hình cổng khi chưa có Wi-Fi.';
+  d.ports.forEach((p,i)=>{
+   if(!loaded)fields.forEach(k=>$(k+i).value=p[k]);
+   tag('link'+i,p.active?'Đang truyền':p.ready?'Đang nghe':p.mode?d.ip?'Chưa mở':'Chờ Wi-Fi':'Tắt',p.ready?'online':p.mode?'warn':'');
+   for(let k of ['rx','tx','errors'])$(k+i).textContent=p[k].toLocaleString('vi-VN');
+  });
+  if(!loaded){
+   original=$('ssid').value=d.ssid;
+   if(original)$('password').placeholder='Để trống để giữ mật khẩu';
+   loaded=true;
+  }
+  $('save').disabled=false;
+ }catch{if(!saving){tag('state','Mất liên lạc','warn');$('save').disabled=true}}
+ finally{if(!saving)setTimeout(poll,3000)}
+}
+$('settings').onsubmit=async e=>{
+ e.preventDefault();
+ const ssid=$('ssid').value,password=$('password').value;
+ const len=s=>new TextEncoder().encode(s).length;
+ if(len(ssid)>32||len(password)>63||(!ssid&&password)||(ssid&&ssid!==original&&!password))return say('Kiểm tra tên mạng (tối đa 32 byte) và mật khẩu (8–63 byte).');
+ const ports=[0,1].map(i=>Object.fromEntries(fields.map(k=>[k,+$(k+i).value])));
+ if(ports[0].port===ports[1].port||ports.some(p=>p.port===80))return say('Chọn hai cổng khác nhau và khác cổng web 80.');
+ if(!ssid&&original&&!confirm('Quên Wi-Fi đã lưu và quay về điểm phát cấu hình?'))return;
+ saving=true;$('save').disabled=true;
+ try{
+  const res=await fetch('/save',{method:'POST',headers:{'Content-Type':'application/json','X-RSC3':'1'},body:JSON.stringify({ssid,password,ports})});
+  if(res.status===401){location.replace('/');return}
+  if(!res.ok)throw Error();
+  $('password').value='';
+  say('Đã lưu. Hãy kết nối lại Wi-Fi '+hotspot+' nếu bạn vừa đổi mạng. Trang sẽ tự kiểm tra IP mới.');
+  setTimeout(()=>location.reload(),7500);
+ }catch{saving=false;$('save').disabled=false;say('Không xác nhận được cấu hình. Kiểm tra kết nối và tải lại trang.')}
+};
+poll();
+</script></body></html>
