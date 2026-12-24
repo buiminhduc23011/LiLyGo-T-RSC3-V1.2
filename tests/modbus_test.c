@@ -42,5 +42,14 @@ int main(void) {
     assert(mb_response_size(r,6)==8);
     finish(r,8);
     assert(mb_valid(r,r,8,8));
+    for (int fc=1;fc<=16;fc++) {
+        r[1]=fc;
+        assert(mb_policy(r,1,247,false)==0);
+        assert(mb_policy(r,1,1,true)==(fc<=4 ? 0 : 1));
+        assert(mb_policy(r,2,247,false)==10);
+    }
+    r[0]=247;
+    assert(mb_policy(r,1,246,false)==10);
+    assert(mb_policy(r,1,247,false)==0);
     puts("Modbus tests passed");
 }

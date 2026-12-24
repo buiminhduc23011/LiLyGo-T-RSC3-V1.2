@@ -7,3 +7,4 @@ main/secrets.h
 private/
 build/
 managed_components/
+.venv/

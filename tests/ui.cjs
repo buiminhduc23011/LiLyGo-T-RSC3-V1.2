@@ -1,0 +1,271 @@
+// Run from the repo root with playwright-core and Chrome installed.
+const { chromium } = require("playwright-core");
+const assert = require("node:assert/strict"),
+  fs = require("node:fs");
+const path = require("node:path");
+const port = {
+  mode: 1,
+  port: 4001,
+  baud: 9600,
+  parity: 0,
+  bits: 8,
+  stop: 1,
+  idle: 120,
+  response: 1000,
+  readonly: 0,
+  first: 1,
+  last: 247,
+  rx: 152120,
+  tx: 24101,
+  errors: 0,
+  rejected: 0,
+  timeouts: 0,
+  ready: true,
+  active: true,
+  peer: "192.168.1.25",
+};
+const status = {
+  ip: "192.168.1.101",
+  ssid: "Factory 2.4G",
+  device: "DBI.Gateway",
+  hostname: "RSC3-BA58CE",
+  ap: false,
+  mask: "255.255.255.0",
+  gateway: "192.168.1.1",
+  mac: "02:00:00:BA:58:CE",
+  channel: 6,
+  rssi: -54,
+  uptime: 76340,
+  cpuModel: "ESP32-C3",
+  cpuMHz: 160,
+  cpuCores: 1,
+  cpuLoad: 12.4,
+  heap: 112640,
+  network: { mode: 0, keepAp: 0, address: "", mask: "", gateway: "", dns: "", backup: "" },
+  ports: [port, { ...port, mode: 2, port: 502, peer: "", active: false, readonly: 1 }],
+};
+async function test(browser) {
+  const page = await browser.newPage({ viewport: { width: 1366, height: 960 } });
+  page.setDefaultTimeout(4000);
+  const errors = [];
+  page.on("pageerror", (e) => {
+    console.error(e);
+    errors.push(e);
+  });
+  page.on("dialog", (d) => d.accept());
+  let saved,
+    login = true;
+  await page.route("http://gateway.test/**", (route) => {
+    const req = route.request(),
+      url = new URL(req.url()).pathname;
+    switch (url) {
+      case "/":
+        return route.fulfill({ path: login ? "main/login.html" : "main/index.html" });
+      case "/logo.svg":
+        return route.fulfill({ path: "main/logo.svg" });
+      case "/login":
+        login = false;
+        return route.fulfill({ body: "OK" });
+      case "/status":
+        return route.fulfill({ json: status });
+      case "/scan":
+        return route.fulfill({
+          json: [{ hex: Buffer.from("Xưởng").toString("hex"), rssi: -50, channel: 6, supported: true }],
+        });
+      case "/save":
+        saved = req.postDataJSON();
+        return route.fulfill({ body: "OK" });
+      default:
+        return route.abort();
+    }
+  });
+  const go = (k) => page.click("nav [data-go=" + k + "]");
+  const shot = async (name) => {
+    if (process.env.SCREEN_DIR)
+      await page.screenshot({ path: path.join(process.env.SCREEN_DIR, name + ".png"), fullPage: true });
+  };
+  const visible = async (id) => assert(await page.isVisible("#" + id), id);
+  await page.goto("http://gateway.test/");
+  await page.fill("#username", "admin");
+  await page.fill("#password", "test");
+  await page.click("#submit");
+  await page.waitForSelector('#host:text("RSC3-BA58CE")');
+  // Feed a minute of deterministic counters without waiting a minute in CI.
+  await page.evaluate(() => {
+    const d = structuredClone(current);
+    for (let t = 0; t <= 20; t++) {
+      previousTime = performance.now() - 3000;
+      for (const series of samples) for (const point of series) point.now -= 3000;
+      const next = structuredClone(d);
+      next.ports[0].rx += t * 810 + (t % 3) * 280;
+      next.ports[0].tx += t * 430 + (t % 4) * 90;
+      next.ports[1].rx += t * 520 + (t % 5) * 100;
+      next.ports[1].tx += t * 180 + (t % 3) * 70;
+      render(next);
+    }
+  });
+  assert.match(await page.innerText("#rate0"), /B\/s/);
+  assert((await page.getAttribute("#linerx0", "points")).split(" ").length >= 19);
+  assert.equal(await page.innerText("#cpuLoad"), "12,4%");
+  assert.equal(await page.innerText("#cpuMHz"), "160 MHz");
+  assert.equal(await page.innerText("#heap"), "110 KiB");
+  await page.evaluate(() => render({ ...current, cpuLoad: null }));
+  assert(await page.isHidden("#cpuBar"));
+  await page.evaluate(() => render({ ...current, cpuLoad: 0 }));
+  assert.equal(await page.innerText("#cpuLoad"), "0,0%");
+  await page.evaluate(() => render({ ...current, cpuLoad: 12.4 }));
+  await shot("dashboard");
+  assert(!(await page.isVisible("#bar")));
+  for (const width of [320, 390, 768, 1024, 1366]) {
+    await page.setViewportSize({ width, height: 860 });
+    for (const tab of ["overview", "plc", "outputs", "serial", "wifi", "profiles"]) {
+      await go(tab);
+      assert(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        width + " " + tab,
+      );
+      if (width === 390 && tab === "overview") await shot("mobile");
+    }
+  }
+  await go("plc");
+  await page.selectOption("#source", "1");
+  await page.fill("#plcHost", "192.168.1.30");
+  await page.click("#add");
+  await page.fill('[data-k="key"]', "temperature");
+  await page.selectOption('[data-k="type"]', "4");
+  await page.selectOption('[data-k="order"]', "2");
+  await page.fill('[data-k="offset"]', "65535");
+  await page.click("#save");
+  assert(!saved);
+  assert.match(await page.innerText("#notice"), /Dòng 1/);
+  await page.click("#notice");
+  await page.fill('[data-k="offset"]', "20");
+  await page.click("#add");
+  assert.equal(await page.locator('[data-k="offset"]').nth(1).inputValue(), "22");
+  await page.locator('[data-k="key"]').nth(1).fill("pressure");
+  await page.click("#add");
+  await page.locator('[data-k="key"]').last().fill("product");
+  await page.locator('[data-k="type"]').last().selectOption("14");
+  await page.locator('[data-k="size"]').last().fill("32");
+  assert.equal(await page.locator('[data-k="size"]').last().getAttribute("aria-label"), "Byte / bit");
+  await shot("plc");
+  await page.locator("#points button").last().click();
+  await go("outputs");
+  await page.selectOption("#format", "2");
+  await page.selectOption("#mqtt", "1");
+  await page.fill("#broker", "192.168.1.25");
+  await page.selectOption("#opc", "1");
+  await page.selectOption("#socketio", "1");
+  await page.fill("#socket_url", "http://192.168.1.20:3000");
+  await page.fill("#token", "example-test-token");
+  assert.deepEqual(JSON.parse(await page.innerText("#preview")), { temperature: null, pressure: null });
+  await shot("outputs");
+  await go("serial");
+  await page.selectOption("#bits0", "7");
+  await page.selectOption("#mode0", "2");
+  assert.equal(await page.inputValue("#bits0"), "8");
+  await page.fill("#last0", "10");
+  await page.fill("#first0", "12");
+  await page.click("#save");
+  assert(!saved);
+  assert.match(await page.innerText("#notice"), /Unit ID/);
+  await page.click("#notice");
+  await page.fill("#first0", "1");
+  await page.selectOption("#readonly0", "1");
+  await go("profiles");
+  const [file] = await Promise.all([page.waitForEvent("download"), page.click("#download")]);
+  const backup = fs.readFileSync(await file.path(), "utf8");
+  assert.deepEqual(Object.keys(JSON.parse(backup)), ["schema", "ports"]);
+  await page.click("#reset");
+  assert.equal(await page.inputValue("#mode0"), "0");
+  await go("profiles");
+  await page.setInputFiles("#file", {
+    name: "test.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(backup),
+  });
+  await page.waitForSelector("#last0");
+  assert.equal(await page.inputValue("#last0"), "10");
+  await page.click("#notice");
+  await go("wifi");
+  await page.click("#scan");
+  await page.selectOption("#results", "Xưởng");
+  assert.equal(await page.inputValue("#ssid"), "Xưởng");
+  await page.fill("#password", "dummy-wifi");
+  await page.selectOption("#networkMode", "1");
+  await page.fill("#address", "192.168.4.42");
+  await page.click("#save");
+  assert(!saved);
+  assert.match(await page.innerText("#notice"), /192.168.4.0/);
+  await page.click("#notice");
+  await page.fill("#address", "192.168.1.88");
+  await page.fill("#gateway", "192.168.2.1");
+  await page.click("#save");
+  assert(!saved);
+  assert.match(await page.innerText("#notice"), /Gateway/);
+  await page.click("#notice");
+  await page.fill("#gateway", "192.168.1.1");
+  await page.fill("#dns", "192.168.1.1");
+  await shot("network");
+  await page.click("#save");
+  await page.waitForSelector('#notice:text("Đã lưu")');
+  assert.equal(saved.plc.points[0].type, 4);
+  assert.equal(saved.plc.points[0].order, 2);
+  assert.equal(saved.plc.format, 2);
+  assert.equal(saved.plc.opc, 1);
+  assert.equal(saved.plc.socketio, 1);
+  assert.equal(saved.plc.mqtt, 1);
+  assert.equal(saved.network.address, "192.168.1.88");
+  assert.equal(saved.ports[0].readonly, 1);
+  await page.reload();
+  await go("wifi");
+  await page.selectOption("#networkMode", "2");
+  await visible("direct");
+  await page.click("#save");
+  await page.waitForSelector('#notice:text("Đã lưu")');
+  assert.equal(saved.network.mode, 2);
+  assert.equal(saved.ssid, status.ssid);
+  await page.reload();
+  await go("plc");
+  await page.selectOption("#source", "1");
+  await page.fill("#plcHost", "192.168.1.30");
+  await page.click("#add");
+  await page.selectOption('[data-k="type"]', "15");
+  await page.fill('[data-k="size"]', "17");
+  await page.click("#save");
+  assert.match(await page.innerText("#notice"), /UTF-16/);
+  await page.click("#notice");
+  await page.fill('[data-k="size"]', "32");
+  await page.click(".bulk summary");
+  await page.fill("#amount", "127");
+  await page.click("#generate");
+  assert.equal(await page.locator("#points tbody tr").count(), 128);
+  assert.equal(await page.locator('[data-k="offset"]').last().inputValue(), "2032");
+  assert(await page.isDisabled("#add"));
+  assert.match(await page.innerText("#count"), /2048/);
+  const [csv] = await Promise.all([page.waitForEvent("download"), page.click("#exportPoints")]);
+  const buffer = fs.readFileSync(await csv.path());
+  assert.match(buffer.toString(), /tag128,1,3,2032,String UTF-16,0,1,0,32/);
+  await page.locator("#points button").last().click();
+  await page.setInputFiles("#csvFile", { name: "registers.csv", mimeType: "text/csv", buffer });
+  await page.waitForSelector("#points tbody tr:nth-child(128)");
+  await page.click("#notice");
+  await page.click("#save");
+  await page.waitForSelector('#notice:text("Đã lưu")');
+  assert.equal(saved.plc.points.length, 128);
+  assert.deepEqual(JSON.parse(saved.plc.points[127]), ["tag128", 1, 3, 2032, 15, 0, 1, 0, 32]);
+  console.log("128 points / 2048 registers: bulk entry, UTF-16 validation, compact save passed");
+  assert.deepEqual(errors, []);
+  console.log("Chrome UI passed: login, 5 widths, profiles, Modbus, scan, static IPv4 and direct AP");
+}
+(async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    await test(browser);
+  } finally {
+    await browser.close();
+  }
+})().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

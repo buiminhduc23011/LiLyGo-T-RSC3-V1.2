@@ -1,6 +1,12 @@
 #include "modbus.h"
 #include <string.h>
 
+int mb_policy(const uint8_t *request, int first, int last, bool read_only) {
+    if (request[0] < first || request[0] > last) return 0x0a;
+    if (read_only && (request[1] < 1 || request[1] > 4)) return 0x01;
+    return 0;
+}
+
 uint16_t mb_crc(const uint8_t *p, int n) {
     uint16_t crc = 0xffff;
     while (n--) {
