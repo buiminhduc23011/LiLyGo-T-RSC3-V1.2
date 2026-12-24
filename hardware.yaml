@@ -1,0 +1,11 @@
+# Profile shipped on the LilyGO T-RSC3 V1.2. Keep this ID for existing OTA clients.
+id: rsc3_gateway
+name: LilyGO T-RSC3 V1.2
+target: esp32c3
+key: 2
+rgb: 4
+rs232: {uart: 0, tx: 0, rx: 1}
+rs485: {uart: 1, tx: 10, rx: 3, de: 5}
+ethernet: null
+inputs: []
+outputs: []

@@ -1,14 +1,12 @@
 # DBI.Gateway
 
-Gateway Wi-Fi cho LilyGO T-RSC3 V1.2, viết bằng C với ESP-IDF v5.5.2. Web server và giao diện tiếng Việt nằm trong flash. Không cần Internet, máy chủ ngoài hay ứng dụng điện thoại.
+Gateway ESP32 viết bằng C với ESP-IDF v5.5.2. [hardware.yaml](hardware.yaml) mặc định cho LilyGO T-RSC3 V1.2. Xem [hướng dẫn đổi bo, thêm LAN và I/O](docs/hardware.md) để build cho ESP32, ESP32-C3 hoặc ESP32-S3. Web server và giao diện tiếng Việt nằm trong flash. Không cần Internet, máy chủ ngoài hay ứng dụng điện thoại.
 
-[Tổng quan](docs/dashboard.png) · [Giao diện điện thoại](docs/mobile.png) · [Thiết lập IP tĩnh](docs/network.png) · [Đối chiếu sản phẩm](docs/research.md)
-
-Ảnh dùng dữ liệu mô phỏng. Trang tổng quan hiển thị thông số đang chạy. Tải CPU ước tính từ phần thời gian FreeRTOS không chạy tác vụ nhàn rỗi trong khoảng 3 giây gần nhất trên ESP32-C3 một lõi. Dấu gạch ngang xuất hiện khi chưa đủ mẫu. Xung nhịp hiển thị bằng MHz và RAM heap trống bằng KiB. Dữ liệu được đọc mỗi 3 giây, biểu đồ tính tốc độ từ chênh lệch bộ đếm trong 60 giây gần nhất. Nhật ký giữ tối đa 30 sự kiện trên tab hiện tại.
+Trang tổng quan hiển thị thông số đang chạy. Tải CPU ước tính từ phần thời gian FreeRTOS không chạy tác vụ nhàn rỗi trong khoảng 3 giây gần nhất trên các lõi CPU. Dấu gạch ngang xuất hiện khi chưa đủ mẫu. Xung nhịp hiển thị bằng MHz và RAM heap trống bằng KiB. Dữ liệu được đọc mỗi 3 giây, biểu đồ tính tốc độ từ chênh lệch bộ đếm trong 60 giây gần nhất. Nhật ký giữ tối đa 30 sự kiện trên tab hiện tại.
 
 ## Đọc PLC và truyền dữ liệu
 
-Mở **Thiết bị Modbus** để thêm tối đa 16 thiết bị Modbus TCP qua Wi-Fi và RTU qua RS485, RS232 trong cùng một lượt quét. Từng thiết bị có Unit ID và bảng thanh ghi riêng. Toàn bộ cấu hình dùng tối đa 128 điểm đọc với tổng 2.048 thanh ghi, hỗ trợ 18 kiểu dữ liệu và nhập/xuất CSV. Mở [**Truyền dữ liệu**](docs/http-output.png) để đặt cấu trúc JSON và bật từng đầu ra. Bo hỗ trợ HTTP/HTTPS webhook (POST, PUT, PATCH), API đọc nội bộ (GET) và MQTT. Socket.IO và OPC UA cần dịch vụ Python trên PC. Đầu ra mặc định tắt. Xem [hướng dẫn, ví dụ và giới hạn](docs/plc.md).
+Mở **Thiết bị** để quét tối đa 16 thiết bị trong cùng một lượt. Có thể kết hợp Modbus TCP/RTU, Siemens S7, Mitsubishi MC 3E, Omron FINS và các cấu hình Modbus cho Delta DVP, Inovance H3U, Xinje XC, Samkoon. Mỗi thiết bị có bảng điểm riêng. Toàn bộ cấu hình dùng tối đa 128 điểm đọc với tổng 2.048 thanh ghi, hỗ trợ 18 kiểu dữ liệu và nhập/xuất CSV. Mở **Truyền dữ liệu** để đặt cấu trúc JSON và bật từng đầu ra. Bo hỗ trợ HTTP/HTTPS webhook (POST, PUT, PATCH), API đọc nội bộ (GET) và MQTT. Socket.IO và OPC UA cần dịch vụ Python trên PC. Đầu ra mặc định tắt. Xem [hướng dẫn, ví dụ và giới hạn](docs/plc.md).
 
 ## Thiết lập ban đầu
 
@@ -46,23 +44,23 @@ Mở **Thiết bị Modbus** để thêm tối đa 16 thiết bị Modbus TCP qu
 
 **Modbus TCP ↔ RTU** nhận yêu cầu TCP, giữ transaction ID, chuyển Unit ID thành địa chỉ RTU và kiểm tra CRC khi nhận phản hồi. Hỗ trợ ID 1–247 và các mã hàm 01, 02, 03, 04, 05, 06, 15, 16 (thập phân). Không hỗ trợ broadcast. Lỗi 0x0B báo không nhận được trả lời hợp lệ trong thời gian chờ 100–5000 ms (mặc định 1000 ms) cộng thời gian truyền khung dự kiến. Lọc Unit ID theo khoảng 1–247, trả 0x0A ngoài khoảng. Chỉ đọc cho qua FC01–04 và trả 0x01 với hàm khác. Các yêu cầu bị chặn không được gửi ra UART. Bộ đếm lỗi bao gồm yêu cầu bị chặn và phản hồi hết giờ. Với RS485, chọn đúng baud, parity, bit dừng của slave. Ví dụ nếu slave 1 cho phép đọc holding register đầu tiên, đặt cổng 502, dùng Modbus TCP client kết nối IP của bo, chọn Unit ID 1, FC03, offset 0, số lượng 1.
 
-Cổng đã bật mở ở IP LAN hoặc IP điểm phát khi chọn độc lập. Mỗi cổng phục vụ một client tại một thời điểm, đóng phiên sau 10–3600 giây không có dữ liệu (mặc định 120). Hai cổng phải khác nhau và khác 80. Hỗ trợ 1200–115200 baud theo danh sách giao diện, 7 hoặc 8 bit dữ liệu (Modbus bắt buộc 8), parity N/E/O và 1 hoặc 2 bit dừng. Lưu thay đổi cổng sẽ khởi động lại bo. Sau khi chỉnh thiết bị, thanh ghi, chu kỳ hoặc thời gian chờ TCP trong **Thiết bị Modbus**, bấm **Lưu** để áp dụng. Bo quét ngay và hiển thị kết quả trong cùng bảng, giữ nguyên phiên đăng nhập. Bộ đếm RX/TX tính byte phía serial, bao gồm CRC của RTU.
+Cổng đã bật mở ở IP LAN hoặc IP điểm phát khi chọn độc lập. Mỗi cổng phục vụ một client tại một thời điểm, đóng phiên sau 10–3600 giây không có dữ liệu (mặc định 120). Hai cổng phải khác nhau và khác 80. Hỗ trợ 1200–115200 baud theo danh sách giao diện, 7 hoặc 8 bit dữ liệu (Modbus bắt buộc 8), parity N/E/O và 1 hoặc 2 bit dừng. Lưu thay đổi cổng sẽ khởi động lại bo. Sau khi chỉnh thiết bị, thanh ghi, chu kỳ hoặc thời gian chờ TCP trong **Thiết bị**, bấm **Lưu** để áp dụng. Bo quét ngay và hiển thị kết quả trong cùng bảng, giữ nguyên phiên đăng nhập. Bộ đếm RX/TX tính byte phía serial, bao gồm CRC của RTU.
 
 **Sao lưu** xuất bản nháp hai cổng thành JSON, không chứa SSID hay mật khẩu. Nhập tệp tối đa 8 KB sẽ kiểm tra rồi điền vào biểu mẫu. Sao chép từ cổng bên cạnh vẫn giữ số TCP riêng. Hoàn tác khôi phục toàn bộ bản nháp theo thiết bị. Lưu và khởi động lại áp dụng cả mạng lẫn hai cổng. Khi nâng cấp từ bản một nguồn, bo giữ cấu hình mạng và cổng nối tiếp. Cần tạo lại thiết bị, bảng điểm và cấu hình đầu ra PLC. Firmware cũ không đọc định dạng mới.
 
 **Giới hạn bảo mật** — HTTP không mã hóa mật khẩu hay cookie phiên. TCP và Modbus không xác thực client, có thể chuyển lệnh ghi tới thiết bị. Chỉ bật trong mạng quản trị tin cậy, cô lập với mạng khách, giới hạn bằng firewall và không chuyển tiếp cổng ra Internet. Mật khẩu mạng nằm trong NVS chưa mã hóa. Bảo vệ bản sao flash, file build và thư mục private. HTTPS chỉ dùng cho webhook gửi đi. Giao diện quản trị, API đọc và MQTT chưa có TLS. OTA yêu cầu đăng nhập và chỉ nên dùng trong mạng quản trị tin cậy. Tệp sao lưu chỉ gồm hai cổng, không gồm bảng PLC, mạng hay đích truyền. Chỉ đọc và lọc Unit ID không áp dụng cho TCP trong suốt.
 
-## [Cập nhật firmware qua web](docs/firmware.png)
+## Cập nhật firmware qua web
 
 Mục **Firmware** hiển thị phiên bản đang chạy, vùng ứng dụng A/B và giới hạn kích thước. **T-RSC3 V1.2** là phiên bản phần cứng. **FW** là phiên bản ứng dụng.
 
 1. Lưu hoặc hoàn tác các thay đổi đang chỉnh. Đăng nhập, mở **Firmware** và kéo thả một file `DBI-Gateway-vX.Y.Z.bin` vào vùng tải lên. Trên điện thoại, bấm vào vùng này để chọn file. Thao tác chọn file bắt đầu cập nhật ngay.
-2. Giữ nguồn ổn định và không đóng trang. [Thanh tiến trình](docs/firmware-progress.png) hiển thị số KiB và phần trăm tải lên, chờ bo xác minh, rồi chờ bo khởi động lại. Trong khi ghi, giao diện quản trị có thể tạm ngừng phản hồi. Kết nối TCP sẽ ngắt khi bo khởi động lại.
+2. Giữ nguồn ổn định và không đóng trang. Thanh tiến trình hiển thị số KiB và phần trăm tải lên, chờ bo xác minh, rồi chờ bo khởi động lại. Trong khi ghi, giao diện quản trị có thể tạm ngừng phản hồi. Kết nối TCP sẽ ngắt khi bo khởi động lại.
 3. Trang báo thành công sau khi nhận đúng phiên bản mới từ bo. Đăng nhập lại. Nếu mất kết nối, kiểm tra mạng và IP của bo, rồi xem phiên bản đang chạy trước khi thử lại.
 
-Chỉ dùng **file ứng dụng** từ nguồn tin cậy, đúng dự án `rsc3_gateway`, chip ESP32-C3, phiên bản lớn hơn bản đang chạy. Không dùng ảnh sao lưu flash, file ghép, bootloader, bảng phân vùng hay `ota_data_initial.bin`. Bo kiểm tra tính toàn vẹn bằng ESP-IDF. File chưa có chữ ký xác thực nhà phát hành. Không chia sẻ file build và bản sao flash công khai vì chúng có thể chứa thông tin đăng nhập.
+Chỉ dùng **file ứng dụng** từ nguồn tin cậy, đúng ID dự án và chip của bo (T-RSC3 dùng `rsc3_gateway`, ESP32-C3), phiên bản lớn hơn bản đang chạy. Không dùng ảnh sao lưu flash, file ghép, bootloader, bảng phân vùng hay `ota_data_initial.bin`. Bo kiểm tra tính toàn vẹn bằng ESP-IDF. File chưa có chữ ký xác thực nhà phát hành. Không chia sẻ file build và bản sao flash công khai vì chúng có thể chứa thông tin đăng nhập.
 
-Đã thử nâng từ 1.0.0 lên 1.0.1 và từ 1.0.1 lên 1.0.2 qua web trên ESP32-C3. Bo từ chối file bị cắt ngắn. Chưa thử cắt nguồn hoặc chủ động gây lỗi khởi động để kiểm tra tự quay lại bản cũ.
+Đã thử nâng từ 1.0.0 lên 1.0.1, từ 1.0.1 lên 1.0.2 và từ 1.0.2 lên 1.2.0 qua web trên ESP32-C3. Bo từ chối file bị cắt ngắn. Chưa thử cắt nguồn hoặc chủ động gây lỗi khởi động để kiểm tra tự quay lại bản cũ.
 
 ### Tạo bản cập nhật
 
@@ -74,7 +72,37 @@ Bo đang chạy bản cũ chưa có mục Firmware cần nạp USB một lần t
 
 OTA chỉ ghi vùng dự phòng, không đổi bootloader, bảng phân vùng hay NVS. Nếu kiểm tra file thất bại, bo giữ bản hiện tại. Khi khởi động bản mới, bo kiểm tra trang đăng nhập và quyền truy cập API trạng thái trước khi xác nhận bản mới. Nếu kiểm tra lỗi, bo yêu cầu quay lại bản hợp lệ trước đó. Cơ chế này không kiểm tra kết nối tới từng PLC.
 
-## Build và nạp bằng ESP-IDF
+## Tìm mã nguồn theo việc cần làm
+
+| Công việc | Tệp hoặc thư mục |
+| --- | --- |
+| Chọn chip, gán GPIO, thêm cổng | [Cấu hình gốc](hardware.yaml), [mẫu bo](boards/), [hướng dẫn YAML](docs/hardware.md) |
+| Khởi động, Wi-Fi, vòng lặp và đăng ký API | [main/gateway.c](main/gateway.c) |
+| Kiểm tra dữ liệu cấu hình và đọc NVS cũ | [main/config/](main/config/) |
+| Ethernet W5500, DI/DO, nút và LED | [main/hardware/](main/hardware/) |
+| Cầu nối UART, Modbus RTU và CRC | [main/serial/](main/serial/) |
+| Giao thức PLC, nhóm điểm, giải mã và MQTT | [main/plc/](main/plc/) |
+| Đăng nhập, trạng thái, OTA và webhook | [main/http/](main/http/) |
+| Giao diện quản trị | [HTML](main/web/index.html), [CSS](main/web/css/), [JavaScript](main/web/js/) |
+| Chuyển tiếp Socket.IO và OPC UA trên máy tính | [relay/](relay/) |
+| Khai báo bo, ghép giao diện và build | [setup.py](setup.py) |
+
+**Sửa giao diện.** Chỉnh bố cục ở `main/web/index.html`, chức năng ở `main/web/js/` và kiểu hiển thị ở `main/web/css/`. Ví dụ, phần I/O dùng `js/hardware.js` và `css/io.css`. Khi thêm tệp mới, thêm dòng `<!-- include js/ten-tep.js -->` hoặc `<!-- include css/ten-tep.css -->` vào đúng khối trong mẫu HTML. Các tệp JS dùng chung phạm vi biến và chạy theo thứ tự khai báo. ESP-IDF dùng [setup.py](setup.py) để ghép trang. Sau khi build, mở `index.html` trong thư mục kết quả để xem mã đã ghép. Trang cần API của bo để hiển thị dữ liệu.
+
+Xem [CSV mẫu](docs/examples/registers.csv) để nhập hàng loạt điểm đọc. Thư mục `build/` là đầu ra có thể tạo lại. Giữ các bản phát hành cần lưu lâu dài bên ngoài thư mục này trước khi chạy `idf.py fullclean`.
+
+## Đổi bo hoặc thay sơ đồ chân
+
+Bắt đầu với [HDSD cấu hình phần cứng bằng YAML](docs/hardware.md). Giữ [hardware.yaml](hardware.yaml) cho T-RSC3. Khi thiết kế bo khác, sao chép một mẫu [ESP32](boards/esp32.yaml) hoặc [ESP32-S3 có LAN và 8 DI/8 DO](boards/s3-lan.yaml) vào `boards/`, đổi `id`, `name`, `target` và khai báo chân theo sơ đồ điện. Chạy thử với mẫu S3 trong terminal ESP-IDF như sau.
+
+```powershell
+python setup.py --check boards/s3-lan.yaml
+python setup.py --build boards/s3-lan.yaml
+```
+
+Lệnh đầu chỉ kiểm tra YAML. Lệnh sau tạo firmware trong `build/dbi_s3_lan8/` và chưa nạp vào thiết bị. **Các bo có thể có file OTA trùng tên.** Kiểm tra thư mục theo ID và mã chip trước khi nạp. Trang web nhận phần cứng từ firmware sau khi khởi động.
+
+## Build và nạp T-RSC3 bằng ESP-IDF
 
 Trên máy này, mở PowerShell tại thư mục dự án và chạy
 
@@ -87,36 +115,7 @@ idf.py -p COM7 flash monitor
 
 Dùng Ctrl+] thoát monitor. Nếu dùng sdkconfig cũ, bật CONFIG_MBEDTLS_HAVE_TIME_DATE và CONFIG_MBEDTLS_CERTIFICATE_BUNDLE để gửi HTTPS có kiểm tra chứng chỉ. Nếu dùng lại sdkconfig từ bản cũ, bật FREERTOS_GENERATE_RUN_TIME_STATS, FREERTOS_RUN_TIME_STATS_USING_ESP_TIMER và FREERTOS_RUN_TIME_COUNTER_TYPE_U64 trong menuconfig như sdkconfig.defaults. Khi dùng máy khác, cài ESP-IDF v5.5.2 cho ESP32-C3 rồi vào terminal ESP-IDF và chạy `python setup.py`, `idf.py set-target esp32c3`, `idf.py build` và `idf.py -p COM7 flash monitor`. Đổi COM nếu cần. Script setup.py dùng lại private/access.txt nếu có. Mỗi bo mới nên có cặp mật khẩu riêng. Để đổi cặp mật khẩu, sửa các giá trị trong private/access.txt, chạy lại setup.py và nạp firmware mới. Flash thông thường giữ NVS.
 
-Kiểm thử Modbus, PLC và cấu hình trên máy có GCC
-
-```powershell
-gcc -std=c99 -Wall -Wextra -Imain tests/scan_test.c -o "$env:TEMP\rscscan.exe"
-& "$env:TEMP\rscscan.exe"
-gcc -std=c99 -Wall -Wextra -Imain tests/points_test.c -o "$env:TEMP\rscpoints.exe"
-& "$env:TEMP\rscpoints.exe"
-gcc -std=c99 -Wall -Wextra -Imain tests/modbus_test.c main/modbus.c -o "$env:TEMP\rscmb.exe"
-& "$env:TEMP\rscmb.exe"
-gcc -std=c99 -Wall -Wextra -Imain tests/settings_test.c -o "$env:TEMP\rscsettings.exe"
-& "$env:TEMP\rscsettings.exe"
-```
-
-Kiểm thử giao diện bằng Chrome với API mô phỏng, không chạm thiết bị
-
-```powershell
-npm install --prefix "$env:TEMP/rsc-ui" playwright-core
-$env:NODE_PATH = "$env:TEMP/rsc-ui/node_modules"
-node tests/ui.cjs
-```
-
 Firmware tự thử HTTP qua loopback lúc khởi động. Kiểm tra log USB để xác nhận trang đăng nhập hiển thị và API trạng thái trả về 401 khi chưa đăng nhập. Kiểm thử này không kiểm tra sóng vô tuyến hoặc thiết bị serial bên ngoài.
-
-## Khôi phục trên chính bo này
-
-Bản gốc nằm ở `backups/original.bin`, còn ứng dụng đèn MicroPython ở `backups/led-micropython.bin`. Thư mục legacy giữ mã Python cũ. Các bản sao 4 MB không đưa vào Git. Muốn khôi phục, chạy lệnh dưới đây trong terminal ESP-IDF, thay tên tệp nếu cần. Lệnh ghi đè toàn bộ flash, bao gồm cấu hình gateway.
-
-```powershell
-python -m esptool --chip esp32c3 -p COM7 write_flash 0 backups/original.bin
-```
 
 ## Tham khảo thiết kế
 

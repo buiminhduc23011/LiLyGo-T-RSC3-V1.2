@@ -1,0 +1,6 @@
+id: dbi_esp32
+name: DBI ESP32 RS485
+target: esp32
+rs485: {uart: 2, tx: 17, rx: 16, de: 4}
+inputs: [32, 33]
+outputs: [{pin: 25, active_low: true}, 26]

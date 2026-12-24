@@ -1,0 +1,12 @@
+.io-line {
+  display: grid;
+  grid-template-columns: minmax(75px,1fr) minmax(90px,1.5fr) minmax(78px,1fr) minmax(72px,1fr);
+  gap: 10px;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.io-line small { display:block }
+.io-line .pill { margin-top:4px }
+#ioGroups { grid-template-columns: repeat(auto-fit,minmax(min(100%,460px),1fr)) }
+@media(max-width:570px) { .io-line { grid-template-columns:1fr 1fr } }

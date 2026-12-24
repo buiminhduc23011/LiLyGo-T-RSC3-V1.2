@@ -1,16 +1,35 @@
 # Đọc PLC và gửi dữ liệu
 
-[Thiết bị Modbus](modbus-registers.png) · [Truyền dữ liệu](http-output.png)
+## Chọn loại thiết bị và giao tiếp
+
+Trong **Thiết bị → Thêm thiết bị**, chọn loại trước khi nhập điểm. Bo chỉ đọc. Cổng TCP trong bảng là giá trị gợi ý, cần khớp cấu hình PLC. Với RS485, đặt PLC ở chế độ Modbus RTU slave. Nếu PLC chỉ có cổng nối tiếp, dùng RTU hoặc qua gateway Modbus TCP ↔ RTU.
+
+| Thiết bị | Kết nối | Vùng và ví dụ |
+| --- | --- | --- |
+| Modbus | TCP 502, RTU RS232/RS485 | FC01–04, offset từ 0 |
+| Siemens S7 | S7comm TCP 102 | Rack 0 slot 1, DB chuẩn cho phép truy cập tuyệt đối qua PUT/GET. Mỗi thiết bị chọn một DB từ 1 đến 247. Với DB7.DBW10, nhập DB 7 và offset 5 vì mỗi word có 2 byte. Chỉ hỗ trợ địa chỉ đầu chẵn. |
+| Mitsubishi | MC 3E Binary TCP 5000 | CPU cục bộ, vùng D. Đọc D100 bằng offset 100. Bo đổi từng word từ little endian sang AB. |
+| Omron | FINS/TCP 9600 | Tự thương lượng node. Chọn DM hoặc CIO, nhập số word từ 0 đến 32767 hoặc 6143 tương ứng. |
+| Delta DVP | Modbus TCP 502 hoặc RTU RS485 | D0–4999 tính từ 0x1000, M0–1535 từ 0x0800. Với D100 nhập 100, bo tự cộng địa chỉ gốc. |
+| Inovance H3U | Modbus TCP 502 hoặc RTU RS485 | D0–7999 và M0–3999 từ 0. X bắt đầu tại 0xF800. |
+| Xinje XC | Modbus TCP 502 hoặc RTU RS485 | D0–7999 và M0–3999 từ 0. X bắt đầu tại 0x4000. |
+| Samkoon | Modbus TCP 502 hoặc RTU RS485 | PLC phải cung cấp Modbus server/slave. Chọn FC01–04 và nhập offset Modbus theo bảng của model hoặc chương trình PLC. Chưa có tự chuyển địa chỉ D/M riêng của Samkoon. |
+
+Với H3U và XC, nhập X theo số thập phân 0–127, ví dụ X10 bát phân nhập 8. Bo đọc M và X qua FC01, D qua FC03. Giới hạn trên là phạm vi phần mềm cho phép. Đối chiếu vùng thực có trên CPU, thứ tự word và một giá trị đã biết trước khi dùng dữ liệu. Khi chọn nguồn mới, kiểm tra lại offset và kiểu của các dòng đã có.
+
+CSV giữ nguyên mã cột `fc`. Với Delta, H3U và XC, dùng 1 cho M, 3 cho D và 2 cho X nếu có. Omron dùng 3 cho DM, 4 cho CIO. Mitsubishi và Siemens dùng 3. File CSV chỉ chứa điểm đọc, hãy chọn đúng loại thiết bị trước khi nhập.
+
+Firmware giữ cấu trúc lưu cũ và mã nguồn kết nối 1–3 của Modbus. Mã 4–11 lần lượt là các cặp TCP/RS485 của Delta, H3U, XC, Samkoon. Mã 12–14 là FINS, MC và S7. Trường `unit` chứa số DB với S7, luôn bằng 1 với FINS và MC. Giao diện vẫn lưu qua `/modbus`.
 
 ## Thiết lập trên bo
 
-1. Vào **Thiết bị Modbus → Thêm thiết bị**. Đặt tên duy nhất, tối đa 16 ký tự gồm chữ không dấu, số, gạch dưới hoặc gạch ngang. Chọn kết nối và Unit ID từ 1 đến 247. Với TCP, nhập IPv4 và cổng, thường là 502. Với RTU, dùng nút chuyển cổng sang đọc RTU rồi kiểm tra baud, parity, bit dừng, khoảng Unit ID và thời gian chờ trong **Cổng nối tiếp**. Cổng ở chế độ này dành riêng cho việc đọc.
-2. Chọn **Thêm điểm đọc** hoặc **Nhập CSV**. Tên trường duy nhất trong từng thiết bị, tối đa 24 ký tự ASCII gồm chữ, số, dấu chấm, gạch ngang hoặc gạch dưới. FC01 đọc coil, FC02 đọc discrete input, FC03 đọc holding register và FC04 đọc input register. Nhập **offset từ 0**, ví dụ 40001 thường là FC03 offset 0. Kiểm tra quy ước của từng PLC.
+1. Vào **Thiết bị → Thêm thiết bị**. Đặt tên duy nhất, tối đa 16 ký tự gồm chữ không dấu, số, gạch dưới hoặc gạch ngang. Chọn kết nối. Với Modbus, đặt Unit ID từ 1 đến 247. Với TCP, nhập IPv4 và cổng. Với RTU, dùng nút chuyển cổng sang đọc RTU rồi kiểm tra baud, parity, bit dừng, khoảng Unit ID và thời gian chờ trong **Cổng nối tiếp**. Cổng ở chế độ này dành riêng cho việc đọc.
+2. Chọn **Thêm điểm đọc** hoặc **Nhập CSV**. Tên trường duy nhất trong từng thiết bị, tối đa 24 ký tự ASCII gồm chữ, số, dấu chấm, gạch ngang hoặc gạch dưới. Với Modbus, FC01 đọc coil, FC02 đọc discrete input, FC03 đọc holding register và FC04 đọc input register. Nhập **offset từ 0**, ví dụ 40001 thường là FC03 offset 0. Kiểm tra quy ước của từng PLC.
 3. Thêm thiết bị tiếp theo hoặc chọn lại trong **Thiết bị đang chỉnh**. Mỗi thiết bị cần ít nhất một điểm. Hai thiết bị có thể dùng cùng Unit ID khi khác cổng serial hoặc khác địa chỉ IP và cổng TCP kết hợp. Trên RS485, dùng ID riêng cho mỗi slave. RS232 thường nối trực tiếp một thiết bị.
 4. Chọn kiểu theo bảng dưới. Địa chỉ 32 bit dùng hai thanh ghi. Với 16 bit có AB và BA. Với 32 bit chọn ABCD, BADC, CDAB hoặc DCBA. FC01 và FC02 đọc một bit. Sau khi giải mã, bo nhân hệ số rồi cộng độ lệch. Ví dụ giá trị 253, hệ số 0.1 và độ lệch 0 cho kết quả xấp xỉ 25.3.
-5. Bấm **Lưu** trong **Thiết bị Modbus** để áp dụng thiết bị, điểm đọc, chu kỳ và thời gian chờ TCP. Bo bắt đầu lượt đọc mới và giữ phiên đăng nhập. Mục **Đang chạy** hiển thị thông số bo trả về. Nếu chuyển một cổng sang chế độ đọc RTU lần đầu, cần lưu thay đổi cổng riêng.
+5. Bấm **Lưu** trong **Thiết bị** để áp dụng thiết bị, điểm đọc, chu kỳ và thời gian chờ TCP. Bo bắt đầu lượt đọc mới và giữ phiên đăng nhập. Mục **Đang chạy** hiển thị thông số bo trả về. Nếu chuyển một cổng sang chế độ đọc RTU lần đầu, cần lưu thay đổi cổng riêng.
 6. Nếu cần gửi dữ liệu, mở **Truyền dữ liệu**. Chọn mã gateway, nhóm và cấu trúc JSON. Chọn **Lưu**. Nếu thay đổi mạng, cổng hoặc đầu ra, gateway có thể khởi động lại và yêu cầu đăng nhập lại.
-7. Trong **Thiết bị Modbus**, chọn thiết bị để xem **Giá trị** và **Trạng thái** ngay trong bảng thanh ghi. Khi chỉ sửa điểm đọc, địa chỉ thiết bị hoặc chu kỳ, gateway áp dụng sau khi lưu và bắt đầu lượt quét mới. Dòng đã sửa hiện **Chưa lưu**, sau đó **Chờ đọc** đến khi có kết quả. **Lỗi đọc** nghĩa là lượt quét đã hoàn tất nhưng không có giá trị hợp lệ. Bản xem trước hiển thị mẫu mới nhất theo tên trường. Thay đổi mạng, cổng và đầu ra vẫn cần bấm **Lưu**. **Dừng đọc** dừng quét và gửi. Cổng dành riêng cho RTU vẫn giữ chế độ đã chọn.
+7. Trong **Thiết bị**, chọn thiết bị để xem **Giá trị** và **Trạng thái** ngay trong bảng thanh ghi. Khi chỉ sửa điểm đọc, địa chỉ thiết bị hoặc chu kỳ, gateway áp dụng sau khi lưu và bắt đầu lượt quét mới. Dòng đã sửa hiện **Chưa lưu**, sau đó **Chờ đọc** đến khi có kết quả. **Lỗi đọc** nghĩa là lượt quét đã hoàn tất nhưng không có giá trị hợp lệ. Bản xem trước hiển thị mẫu mới nhất theo tên trường. Thay đổi mạng, cổng và đầu ra vẫn cần bấm **Lưu**. **Dừng đọc** dừng quét và gửi. Cổng dành riêng cho RTU vẫn giữ chế độ đã chọn.
 
 ## Ví dụ một lượt quét
 
@@ -37,14 +56,14 @@ Chu kỳ chung từ 250 ms đến 1 giờ. Nếu lượt quét kéo dài hơn ch
 | Bit | Cột Byte / bit là vị trí 0–15 từ bit thấp nhất của FC03/04 |
 | String ASCII, String UTF-8 | 1–250 byte, dừng ở NUL |
 | String UTF-16 | 2–250 byte chẵn, AB là big endian và BA là little endian, hỗ trợ cặp surrogate |
-| S7 STRING | 1–248 byte nội dung cộng hai byte đầu là dung lượng và độ dài thực. Nội dung phải là UTF-8 hoặc ASCII. Đây là bố cục chuỗi trong vùng Modbus, không phải kết nối S7 trực tiếp. |
+| S7 STRING | 1–248 byte nội dung cộng hai byte đầu là dung lượng và độ dài thực. Nội dung phải là UTF-8 hoặc ASCII. Kiểu này mô tả bố cục dữ liệu, có thể dùng cả khi đọc DB qua S7. |
 | HEX | 1–250 byte, xuất chuỗi hex in hoa, giữ cả byte 00 |
 
-Chuỗi có độ dài lẻ vẫn đọc tròn lên theo thanh ghi. BCD sai chữ số, dữ liệu Unicode lỗi, NaN, vô cực và lỗi Modbus trả null. Chuỗi, HEX và số nguyên 64 bit giữ nguyên giá trị, không nhân hệ số hay cộng độ lệch.
+Chuỗi có độ dài lẻ vẫn đọc tròn lên theo thanh ghi. BCD sai chữ số, dữ liệu Unicode lỗi, NaN, vô cực và lỗi đọc PLC trả null. Chuỗi, HEX và số nguyên 64 bit giữ nguyên giá trị, không nhân hệ số hay cộng độ lệch.
 
 **Thêm hàng loạt theo dòng cuối** dùng lại kiểu, mã hàm, thứ tự, độ dài và hệ số của dòng mẫu. Bỏ trống offset và bước để nối tiếp đúng kích thước kiểu. Chọn **Sắp theo địa chỉ** để gom khối hiệu quả. Theo dõi số yêu cầu thực tế của toàn bộ thiết bị cạnh tiêu đề **Bảng thanh ghi**.
 
-**Xuất CSV** xuất bảng điểm của thiết bị đang chọn. **Nhập CSV** thay bảng điểm của riêng thiết bị đó sau khi kiểm tra. Dùng [mẫu CSV](registers.csv), dấu phẩy, dấu chấm thập phân, tối đa 32 KB. Cột order dùng 0 cho thứ tự gốc, 1 đảo byte, 2 đảo thứ tự thanh ghi, 3 đảo cả hai. Cột size dùng số byte cho chuỗi và HEX, vị trí bit cho Bit, 0 cho các kiểu còn lại. Sau khi nhập, bấm **Lưu** để áp dụng.
+**Xuất CSV** xuất bảng điểm của thiết bị đang chọn. **Nhập CSV** thay bảng điểm của riêng thiết bị đó sau khi kiểm tra. Dùng [mẫu CSV](examples/registers.csv), dấu phẩy, dấu chấm thập phân, tối đa 32 KB. Cột order dùng 0 cho thứ tự gốc, 1 đảo byte, 2 đảo thứ tự thanh ghi, 3 đảo cả hai. Cột size dùng số byte cho chuỗi và HEX, vị trí bit cho Bit, 0 cho các kiểu còn lại. Sau khi nhập, bấm **Lưu** để áp dụng.
 
 ## Bản tin
 
@@ -108,11 +127,3 @@ python -m venv .venv
 4. Kết nối OPC UA tới `opc.tcp://127.0.0.1:4840/dbi/` hoặc thay IP và cổng tương ứng. Duyệt Objects → PLC01. Namespace URI là `urn:dbi:gateway`, định danh chuỗi như `PLC01.bom1.temp`, kiểu Double với giá trị số và String với văn bản, HEX, Int64, UInt64, chỉ đọc. Dữ liệu lỗi có trạng thái BadNoCommunication. Socket.IO dùng namespace mặc định và phát sự kiện theo cấu hình. Không cần PC nếu chỉ dùng MQTT.
 
 HTTP, MQTT và OPC UA ở đây dành cho LAN cô lập. OPC UA cho đọc ẩn danh. Khóa /feed, mật khẩu MQTT và Wi-Fi nằm trong NVS chưa mã hóa. Không đưa URL chứa tài khoản hoặc khóa bí mật vào trường Socket.IO. Relay đọc mẫu mới nhất nên có thể bỏ qua chu kỳ khi chậm, không phải hệ lưu trữ. Tắt cả hai đầu ra trung gian sẽ xóa khóa. Khi đổi khóa cần khởi động lại relay với khóa mới.
-
-## Kiểm thử
-
-Bản nhiều thiết bị được kiểm thử bằng mô phỏng TCP và RTU trong `tests/scan_test.c` và giao diện Chrome với API mô phỏng trong `tests/ui.cjs`. Đã thử trên ESP32-C3 với một PLC TCP và hai điểm đọc. POST, PUT và PATCH nhận HTTP 202 từ máy nhận trong LAN. GET trả 200 với khóa hợp lệ và 403 khi thiếu hoặc sai khóa. Chưa thử máy chủ HTTPS thực tế.
-
-Ở bản một nguồn, đã thử bo ESP32-C3 đọc Modbus TCP mô phỏng với các giá trị 125, 12.5, 1, -2 và một exception. Broker MQTT QoS 1 và máy nhận Socket.IO đã nhận đúng mẫu. Máy khách OPC UA đọc được bốn số và trạng thái lỗi ở điểm còn lại. Đã thử thêm 128 chuỗi UTF-16 tiếng Việt, 32 byte mỗi điểm, đủ 2.048 thanh ghi trong 19 yêu cầu, và 18 kiểu trong một khối. Cả ba đầu ra khớp dữ liệu thử. Chưa thử đường RTU với PLC vật lý.
-
-Chạy `.\.venv\Scripts\python.exe tests/relay_test.py` để thử Socket.IO và OPC UA trên loopback. Hai cổng thử là 15120 và 14840.

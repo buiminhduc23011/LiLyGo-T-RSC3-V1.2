@@ -1,0 +1,11 @@
+# Example wiring only. Check module, PCB and output polarity before flashing.
+id: dbi_s3_lan8
+name: DBI S3 LAN 8DI 8DO
+target: esp32s3
+key: 0
+rgb: 48
+rs232: {uart: 1, tx: 43, rx: 44}
+rs485: {uart: 2, tx: 40, rx: 41, de: 42}
+ethernet: {driver: w5500, sclk: 12, mosi: 11, miso: 13, cs: 10, reset: 14}
+inputs: [1, 2, 4, 5, 6, 7, 8, 9]
+outputs: [15, 16, 17, 18, 21, 38, 39, 47]

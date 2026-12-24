@@ -1,0 +1,591 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>DBI.Gateway</title>
+    <link rel="icon" href="/logo.svg" />
+    <style>
+      <!-- include css/base.css -->
+      <!-- include css/dashboard.css -->
+      <!-- include css/devices.css -->
+      <!-- include css/settings.css -->
+      <!-- include css/responsive.css -->
+      <!-- include css/io.css -->
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <div class="brand">
+          <img src="/logo.svg" width="30" height="30" alt="" />
+          <div class="brand-meta">
+            <b>DBI.Gateway</b>
+            <span><span id="boardName">DBI.Gateway</span> · <span id="fwBrand">FW —</span></span>
+          </div>
+        </div>
+        <nav aria-label="Điều hướng"></nav>
+        <div class="rail-foot">
+          <div class="rail-card">
+            <div class="rail-row"><small>Thiết bị</small><span id="railHost">—</span></div>
+            <div class="rail-row"><small>Mạng</small><span id="railIp">—</span></div>
+          </div>
+          <button id="logout" type="button" data-icon="exit">Đăng xuất</button>
+        </div>
+      </div>
+    </header>
+    <main>
+      <div class="row heading">
+        <div class="head-left">
+          <span class="head-root">DBI.Gateway</span>
+          <span class="head-sep">/</span>
+          <h1 id="title">Tổng quan</h1>
+          <span class="crumb" id="subtitle">Trạng thái phần cứng, cổng nối tiếp và nhật ký phiên</span>
+        </div>
+        <div class="head-right">
+          <span class="top-stat">CPU <b id="topCpu">—</b></span>
+          <span class="top-stat">RAM <b id="topHeap">—</b></span>
+          <small id="live" class="dot" role="status">Đang kết nối…</small>
+        </div>
+      </div>
+
+      <section id="overview">
+        <div class="hero">
+          <div class="spec-bar" role="group" aria-label="Thông số hệ thống">
+            <div class="spec-cell">
+              <div class="row">
+                <b id="host">—</b>
+                <span class="pill dot" id="state">Chờ dữ liệu</span>
+              </div>
+              <p id="net">—</p>
+            </div>
+            <div class="spec-cell">
+              <small data-icon="lan"><span id="ipLabel">Địa chỉ IP</span></small>
+              <b id="ip">—</b>
+            </div>
+            <div class="spec-cell">
+              <small data-icon="wifi">Tín hiệu</small>
+              <b id="signal">—</b>
+            </div>
+            <div class="spec-cell">
+              <small data-icon="clock">Hoạt động</small>
+              <b id="uptime">—</b>
+            </div>
+            <div class="spec-cell">
+              <div class="row"><small>Tải CPU · 3s</small><b id="cpuLoad">—</b></div>
+              <progress id="cpuBar" max="100" aria-label="Tải CPU" hidden></progress>
+            </div>
+            <div class="spec-cell">
+              <small>Vi xử lý · Xung</small>
+              <b><span id="cpuModel">—</span> · <span id="cpuMHz">—</span></b>
+            </div>
+            <div class="spec-cell">
+              <small>RAM trống</small>
+              <b id="heap">—</b>
+            </div>
+          </div>
+        </div>
+
+        <div class="ov-grid">
+          <div class="ov-col">
+            <div class="row">
+              <h2 id="portTitle">Cổng nối tiếp</h2>
+              <button type="button" data-go="serial" data-icon="tune">Cấu hình cổng</button>
+            </div>
+            <div class="pair" id="cards"></div>
+          </div>
+          <div class="ov-col">
+            <article>
+              <div class="row p-head">
+                <h2>Thu thập &amp; Truyền dữ liệu</h2>
+                <div class="actions">
+                  <button type="button" class="link-btn" data-go="plc">Thiết bị</button>
+                  <button type="button" class="link-btn" data-go="outputs">Đầu ra</button>
+                </div>
+              </div>
+              <div id="summary">Đang tải…</div>
+            </article>
+            <article class="log-panel">
+              <div class="row p-head">
+                <h2>Nhật ký phiên</h2>
+                <small>30 sự kiện gần nhất</small>
+              </div>
+              <div id="events">Đang tải…</div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <form id="settings" novalidate>
+        <fieldset id="controls" disabled>
+          <section id="plc" hidden>
+            <article class="mb-bar">
+              <div class="mb-bar-left">
+                <h2>Quét thiết bị</h2>
+                <label>Trạng thái
+                  <select id="enabled">
+                    <option value="0">Dừng đọc</option>
+                    <option value="1">Đọc các thiết bị</option>
+                  </select>
+                </label>
+                <label>Chu kỳ (ms)<input id="interval" type="number" min="250" max="3600000" /></label>
+                <label>Chờ TCP (ms)<input id="timeout" type="number" min="100" max="5000" /></label>
+              </div>
+              <small id="scanState" role="status"></small>
+              <p id="count"></p>
+            </article>
+
+            <div class="mb-split">
+              <article class="mb-master">
+                <div class="row p-head">
+                  <h2>Danh sách thiết bị</h2>
+                  <button type="button" class="primary" id="newDevice">+ Thêm thiết bị</button>
+                </div>
+                <p id="noDevices">Chưa có thiết bị. Bấm <b>+ Thêm thiết bị</b> để khai báo kết nối TCP/RTU và danh sách điểm đọc.</p>
+                <div id="deviceVisualList" class="dev-list" aria-hidden="true"></div>
+                <div id="deviceForm" hidden>
+                  <label>Thiết bị đang chỉnh<select id="deviceList"></select></label>
+                  <div class="fields">
+                    <label>Tên thiết bị<input id="deviceName" maxlength="16" /></label>
+                    <label id="unitField"><span id="unitLabel">Unit ID</span><input id="unit" type="number" min="1" max="247" /></label>
+                    <label class="full">Loại thiết bị và giao tiếp
+                      <select id="source"></select>
+                    </label>
+                    <label id="hostField">IP thiết bị<input id="plcHost" placeholder="192.168.1.10" maxlength="15" /></label>
+                    <label id="portField">Cổng TCP<input id="plcPort" type="number" /></label>
+                  </div>
+                  <p id="plcHint"></p>
+                  <button type="button" id="assignBus" hidden></button>
+                  <button type="button" class="danger" id="removeDevice">Xóa thiết bị</button>
+                </div>
+              </article>
+
+              <div class="mb-detail">
+                <div id="registerEditor" hidden>
+                  <div class="row p-head">
+                    <div class="actions">
+                      <h2>Bảng thanh ghi</h2>
+                      <small id="localCount"></small>
+                      <small id="blocks"></small>
+                    </div>
+                    <div class="actions">
+                      <details class="bulk">
+                        <summary>Thêm hàng loạt</summary>
+                        <div class="bulk-panel">
+                          <h2>Tạo dãy điểm đọc liên tiếp</h2>
+                          <div class="fields" style="margin-top:8px">
+                            <label>Tiền tố tên<input id="prefix" value="tag" maxlength="18" /></label>
+                            <label>Số điểm thêm<input id="amount" type="number" value="10" min="1" max="128" /></label>
+                            <label>Offset đầu<input id="startAt" type="number" placeholder="Tự nối tiếp" /></label>
+                            <label>Bước địa chỉ<input id="stride" type="number" placeholder="Theo kiểu dữ liệu" /></label>
+                          </div>
+                          <p>Kế thừa vùng nhớ, kiểu dữ liệu, độ dài và hệ số của dòng cuối (bảng trống dùng vùng 03, UInt16).</p>
+                          <button type="button" class="primary" id="generate">Tạo dãy</button>
+                        </div>
+                      </details>
+                      <button type="button" id="exportPoints">Xuất CSV</button>
+                      <button type="button" id="importPoints">Nhập CSV</button>
+                      <input id="csvFile" type="file" accept=".csv" hidden />
+                      <button id="sortPoints" type="button">Sắp theo địa chỉ</button>
+                      <button type="button" class="primary" id="add">+ Thêm điểm đọc</button>
+                    </div>
+                  </div>
+                  <div class="reg-sub">
+                    <span id="addressHint">Offset tính từ 0</span> · Giá trị xuất = số đọc × hệ số + độ lệch · Chuỗi/HEX tính theo byte, Bit nhập 0–15.
+                  </div>
+                  <div class="scroll">
+                    <table id="points">
+                      <thead>
+                        <tr>
+                          <th>Tên trường</th>
+                          <th>Giá trị</th>
+                          <th>Trạng thái</th>
+                          <th>Vùng</th>
+                          <th>Offset</th>
+                          <th>Kiểu</th>
+                          <th>Thứ tự</th>
+                          <th>Hệ số</th>
+                          <th>Độ lệch</th>
+                          <th>Byte / bit</th>
+                          <th></th>
+                        </tr>
+                      </thead>
+                      <tbody></tbody>
+                    </table>
+                  </div>
+                  <p id="empty">Chưa có điểm đọc. Thêm thanh ghi thủ công hoặc nhập tệp CSV.</p>
+                </div>
+
+              </div>
+            </div>
+          </section>
+
+          <section id="outputs" hidden>
+            <div class="output-stack">
+            <article>
+              <div class="row p-head">
+                <h2>Định dạng bản tin JSON</h2>
+                <small id="cycle"></small>
+              </div>
+              <div class="p-body">
+                <div class="fields">
+                  <label>Mã gateway<input id="device" maxlength="24" /></label>
+                  <label>Tên nhóm dữ liệu<input id="group" maxlength="24" /></label>
+                  <label class="full">Cấu trúc bản tin
+                    <select id="format">
+                      <option value="0">Thiết bị, chu kỳ, thời gian hoạt động và nhóm dữ liệu</option>
+                      <option value="1">Chỉ nhóm dữ liệu</option>
+                      <option value="2">Các trường ở cấp ngoài cùng</option>
+                    </select>
+                  </label>
+                </div>
+                <div style="flex:1;min-height:0;display:flex;flex-direction:column">
+                  <div class="code-bar">
+                    <span>XEM TRƯỚC JSON</span>
+                    <button type="button" id="copyJson">Sao chép</button>
+                  </div>
+                  <pre id="preview"></pre>
+                </div>
+              </div>
+            </article>
+
+            <article>
+              <div class="row p-head">
+                <h2>API đọc dữ liệu</h2>
+                <span class="pill" id="apiState"></span>
+              </div>
+              <div class="p-body">
+                <p>Phần mềm trong LAN có thể lấy mẫu JSON mới nhất trực tiếp từ bo.</p>
+                <label>Cho phép GET
+                  <select id="apiRead"><option value="0">Tắt</option><option value="1">Bật</option></select>
+                </label>
+                <code id="apiExample" class="endpoint"></code>
+                <label>Khóa đọc riêng (16–64 ký tự)
+                  <input id="apiKey" type="password" maxlength="64" autocomplete="new-password" />
+                </label>
+                <div class="actions">
+                  <button type="button" id="newApiKey">Tạo khóa và bật API</button>
+                  <button type="button" id="showApiKey">Hiện khóa</button>
+                </div>
+                <p>Hãy chép khóa trước khi lưu. Tắt API và lưu sẽ xóa khóa. Chỉ dùng trong mạng tin cậy vì HTTP không mã hóa khóa.</p>
+              </div>
+            </article>
+            </div>
+            <article>
+              <div class="row p-head">
+                <h2>HTTP / Webhook</h2>
+                <span class="pill" id="httpState"></span>
+              </div>
+              <div class="p-body">
+                <p>Bo tự gửi JSON đến API hoặc webhook sau khi đọc thiết bị. Không cần máy tính trung gian.</p>
+                <div class="fields">
+                  <label>Gửi HTTP
+                    <select id="httpPush"><option value="0">Tắt</option><option value="1">Bật</option></select>
+                  </label>
+                  <label>Phương thức
+                    <select id="httpMethod"><option value="0">POST</option><option value="1">PUT</option><option value="2">PATCH</option></select>
+                  </label>
+                  <label class="full">URL nhận dữ liệu
+                    <input id="httpUrl" type="url" maxlength="256" placeholder="https://example.com/api/telemetry" />
+                  </label>
+                  <label class="full">Xác thực
+                    <select id="httpAuth">
+                      <option value="0">Không xác thực</option>
+                      <option value="1">Authorization · Bearer</option>
+                      <option value="2">X-API-Key</option>
+                    </select>
+                  </label>
+                  <label class="full" id="secretField">Token hoặc API key
+                    <input id="httpSecret" maxlength="256" type="password" autocomplete="new-password" />
+                  </label>
+                  <label>Gửi cách nhau ít nhất (ms)<input id="httpPeriod" type="number" min="0" max="3600000" /></label>
+                  <label>Chờ phản hồi (ms)<input id="httpTimeout" type="number" min="250" max="30000" /></label>
+                </div>
+                <p>Đặt 0 để gửi mỗi lượt đọc. Khi đang gửi, bo bỏ qua mẫu mới. HTTPS cần đồng bộ giờ qua NTP. Chỉ dùng HTTP trong LAN tin cậy.</p>
+                <code class="endpoint" id="httpExample"></code>
+                <div class="metrics" id="httpMetrics"></div>
+                <p id="httpHint"></p>
+              </div>
+            </article>
+            <div class="output-stack">
+            <article>
+              <div class="row p-head">
+                <h2>MQTT 3.1.1 Client</h2>
+                <span class="pill" id="mqttState">Đang tắt</span>
+              </div>
+              <div class="p-body">
+                <p>Gửi trực tiếp từ bo lên broker qua TCP trong mạng nội bộ.</p>
+                <div class="fields">
+                  <label>Xuất MQTT
+                    <select id="mqtt">
+                      <option value="0">Tắt</option>
+                      <option value="1">Bật</option>
+                    </select>
+                  </label>
+                  <label>Cổng broker<input id="broker_port" type="number" /></label>
+                  <label class="full">Máy chủ hoặc IP<input id="broker" maxlength="64" placeholder="192.168.1.20" /></label>
+                  <label class="full">Topic<input id="topic" maxlength="96" /></label>
+                  <label>QoS
+                    <select id="qos">
+                      <option value="0">0 · Không xác nhận</option>
+                      <option value="1">1 · Có xác nhận</option>
+                    </select>
+                  </label>
+                  <label>Retain
+                    <select id="retain">
+                      <option value="0">Không</option>
+                      <option value="1">Có</option>
+                    </select>
+                  </label>
+                  <label>Tài khoản<input id="user" maxlength="48" autocomplete="off" /></label>
+                  <label>Mật khẩu<input id="mqttPass" type="password" maxlength="64" autocomplete="new-password" /></label>
+                  <label class="full">Mật khẩu đã lưu
+                    <select id="clearPassword">
+                      <option value="0">Giữ nếu cùng broker và tài khoản</option>
+                      <option value="1">Xóa khi lưu</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+            </article>
+
+            <article>
+              <div class="row p-head">
+                <h2>Socket.IO &amp; OPC UA</h2>
+                <small>Qua gateway_relay.py</small>
+              </div>
+              <div class="p-body">
+                <p>Dịch vụ Python trên PC đọc <code>/feed</code> bằng khóa riêng. OPC UA chỉ đọc, không mã hóa.</p>
+                <div class="fields">
+                  <label>Socket.IO client
+                    <select id="socketio">
+                      <option value="0">Tắt</option>
+                      <option value="1">Bật</option>
+                    </select>
+                  </label>
+                  <label>Sự kiện<input id="event" maxlength="32" /></label>
+                  <label class="full">URL Socket.IO<input id="socket_url" placeholder="http://192.168.1.20:3000" maxlength="128" /></label>
+                  <label>OPC UA server
+                    <select id="opc">
+                      <option value="0">Tắt</option>
+                      <option value="1">Bật</option>
+                    </select>
+                  </label>
+                  <label>Cổng trên PC<input id="opc_port" type="number" /></label>
+                  <label class="full">Khóa đọc dịch vụ (16–64 ký tự)
+                    <input type="password" id="token" autocomplete="new-password" maxlength="64" />
+                  </label>
+                </div>
+                <div id="nodeHint"></div>
+              </div>
+            </article>
+            </div>
+          </section>
+
+          <section id="serial" hidden>
+            <div class="info-strip">
+              <p>Mỗi cổng phục vụ tối đa một kết nối TCP tại một thời điểm trên LAN. Chế độ <b>Thiết bị · Đọc RTU</b> khóa cổng TCP để dành riêng bus cho bộ quét nội bộ.</p>
+            </div>
+            <div id="editors" class="pair"></div>
+          </section>
+
+          <section id="io" hidden>
+            <div class="row info-strip">
+              <p id="ioHelp">Ngõ ra tắt khi khởi động. Lưu cấu hình trước khi điều khiển.</p>
+              <div class="actions">
+                <button type="button" id="ioUndo">Hoàn tác</button>
+                <button type="button" class="primary" id="ioSave">Lưu I/O</button>
+              </div>
+            </div>
+            <div id="ioGroups" class="pair"></div>
+          </section>
+          <section id="wifi" hidden>
+            <div class="info-strip" id="ethernet" hidden></div>
+            <div class="wifi-grid">
+              <article>
+                <div class="row p-head">
+                  <h2>Kết nối mạng không dây (2,4 GHz)</h2>
+                  <button type="button" id="scan" data-icon="wifi">Quét mạng</button>
+                </div>
+                <div class="p-body">
+                  <div class="net-kv">
+                    <p id="actual">—</p>
+                    <small id="radio">—</small>
+                  </div>
+                  <div class="fields">
+                    <label>Chế độ mạng
+                      <select id="networkMode">
+                        <option value="0">Wi-Fi · DHCP tự động</option>
+                        <option value="1">Wi-Fi · IP tĩnh</option>
+                        <option value="2">Điểm phát độc lập</option>
+                      </select>
+                    </label>
+                    <label id="keepLabel">Điểm phát quản trị
+                      <select id="keepAp">
+                        <option value="0">Tự động khi mất mạng</option>
+                        <option value="1">Luôn bật (AP + STA)</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div id="station" style="margin-top:9px">
+                    <div class="fields">
+                      <label id="found" class="full" hidden>Mạng quét được<select id="results"></select></label>
+                      <label>Tên mạng (SSID)
+                        <input id="ssid" autocomplete="off" maxlength="32" placeholder="Nhập SSID hoặc quét" />
+                      </label>
+                      <label>Mật khẩu Wi-Fi
+                        <span class="pass-wrap">
+                          <input id="password" type="password" autocomplete="new-password" maxlength="63" placeholder="8–63 byte" />
+                          <button type="button" class="pass-eye" id="wifiEye" aria-label="Hiện mật khẩu">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                              <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z" />
+                              <circle cx="12" cy="12" r="3" />
+                            </svg>
+                          </button>
+                        </span>
+                      </label>
+                    </div>
+                    <p style="margin-top:8px">Chuẩn WPA2/WPA3 Personal. Để xóa mạng đã lưu, chọn DHCP và để trống cả hai ô.</p>
+                  </div>
+                  <p id="direct" hidden>
+                    Chế độ độc lập phát trực tiếp mạng <b>DBI.Gateway</b> để giao tiếp TCP và Modbus tại <code>192.168.4.1</code> không qua router. Thông tin SSID cũ vẫn được giữ trong bộ nhớ.
+                  </p>
+                </div>
+              </article>
+
+              <div class="wifi-side">
+                <article id="static" hidden>
+                  <div class="p-head"><h2>Thông số IPv4 tĩnh</h2></div>
+                  <div class="p-body">
+                    <p style="margin-bottom:9px">Chọn IP ngoài vùng cấp DHCP và không trùng dải quản trị <code>192.168.4.0/24</code>.</p>
+                    <div class="fields">
+                      <label>Địa chỉ IP<input id="address" placeholder="192.168.1.200" maxlength="15" inputmode="decimal" autocomplete="off" /></label>
+                      <label>Subnet Mask<input id="mask" placeholder="255.255.255.0" maxlength="15" inputmode="decimal" autocomplete="off" /></label>
+                      <label>Default Gateway<input id="gateway" placeholder="192.168.1.1" maxlength="15" inputmode="decimal" autocomplete="off" /></label>
+                      <label>DNS chính<input id="dns" placeholder="192.168.1.1" maxlength="15" inputmode="decimal" autocomplete="off" /></label>
+                      <label class="full">DNS phụ (tùy chọn)<input id="backup" placeholder="Tùy chọn" maxlength="15" inputmode="decimal" autocomplete="off" /></label>
+                    </div>
+                  </div>
+                </article>
+
+                <article>
+                  <div class="row p-head">
+                    <h2>Truy cập dự phòng &amp; Reset cứng</h2>
+                    <span class="pill" id="ap">Đang tắt</span>
+                  </div>
+                  <div class="p-body">
+                    <p>
+                      Địa chỉ quản trị cục bộ: <code>http://192.168.4.1/</code> trên mạng Wi-Fi <b>DBI.Gateway</b>. Chế độ tự động mở điểm phát sau 20 giây mất kết nối và tắt sau 90 giây khi có IP LAN.
+                    </p>
+                    <p style="margin-top:8px">
+                      <b id="keyHelp">Nút cứng KEY (6 giây):</b> Xóa cấu hình Wi-Fi và IP tĩnh về mặc định DHCP (đèn báo đỏ), giữ nguyên thông số cổng nối tiếp và thiết bị.
+                    </p>
+                  </div>
+                </article>
+              </div>
+            </div>
+          </section>
+
+          <section id="firmware" hidden>
+            <article>
+              <div class="row p-head">
+                <h2>Cập nhật firmware</h2>
+                <span class="pill ok" id="fwCurrent">Đang đọc phiên bản…</span>
+              </div>
+              <div class="p-body">
+                <div class="row">
+                  <strong id="fwBoard">—</strong>
+                  <small id="fwSlot"></small>
+                </div>
+                <button type="button" id="fwDrop" data-icon="up">
+                  <strong id="fwDropTitle">Kéo thả file .bin vào đây</strong>
+                  <small id="fwDropNote">Hoặc bấm để chọn file từ thiết bị</small>
+                  <small id="fwLimit"></small>
+                </button>
+                <input type="file" id="fwFile" accept=".bin,application/octet-stream" hidden />
+                <ol id="fwSteps" aria-label="Các bước cập nhật">
+                  <li>Kiểm tra file</li><li>Tải lên</li><li>Xác minh</li><li>Khởi động lại</li><li>Hoàn tất</li>
+                </ol>
+                <div id="fwPanel" hidden>
+                  <small id="fwName"></small>
+                  <div class="row">
+                    <strong id="fwState" role="status"></strong>
+                    <b id="fwPercent"></b>
+                  </div>
+                  <progress id="fwProgress" max="100" value="0" aria-label="Tiến trình cập nhật firmware"></progress>
+                  <a href="/" id="fwReturn" hidden>Đăng nhập lại</a>
+                </div>
+                <p id="fwInfo">Chọn file sẽ bắt đầu cập nhật ngay. Chỉ dùng bản ứng dụng rsc3_gateway mới hơn từ nguồn tin cậy. Không dùng file sao lưu toàn bộ flash, bootloader hay bảng phân vùng. Giữ nguồn và kết nối đến khi hoàn tất. Bo sẽ khởi động lại và yêu cầu đăng nhập lại.</p>
+              </div>
+            </article>
+          </section>
+
+          <section id="profiles" hidden>
+            <div class="profiles-grid">
+              <article>
+                <div class="row p-head">
+                  <h2>Sao lưu thông số cổng nối tiếp</h2>
+                  <small>Schema rsc3-1</small>
+                </div>
+                <div class="p-body">
+                  <p style="margin-bottom:12px">
+                    Xuất hoặc nạp tệp cấu hình JSON cho các cổng nối tiếp trên bo. Tệp không lưu SSID, IP tĩnh hay mật khẩu để dùng chung an toàn cho nhiều gateway.
+                  </p>
+                  <div class="actions">
+                    <button type="button" class="primary" id="download" data-icon="down">Xuất JSON</button>
+                    <button type="button" id="upload" data-icon="up">Nhập JSON</button>
+                    <input type="file" id="file" accept=".json,application/json" hidden />
+                  </div>
+                </div>
+              </article>
+
+              <article>
+                <div class="row p-head">
+                  <h2>Khôi phục mặc định cổng</h2>
+                  <small>9600 8N1 · TCP 4001/4002</small>
+                </div>
+                <div class="p-body">
+                  <p style="margin-bottom:12px">
+                    Đặt lại cổng nối tiếp về trạng thái <b>Tắt</b> và <code>9600 8N1</code>. Cần bấm Lưu để ghi vào thiết bị.
+                  </p>
+                  <button type="button" class="danger" id="reset">Dùng mặc định</button>
+                </div>
+              </article>
+            </div>
+          </section>
+        </fieldset>
+
+        <footer hidden id="bar">
+          <strong>Cấu hình đã thay đổi (chưa ghi vào flash)</strong>
+          <div class="actions">
+            <button type="button" id="undo">Hoàn tác</button>
+            <button id="save" class="primary" data-icon="save">Lưu</button>
+          </div>
+        </footer>
+      </form>
+    </main>
+    <div role="alert" id="notice" hidden></div>
+
+    <script>
+      <!-- include js/navigation.js -->
+
+<!-- include js/serial-cards.js -->
+      <!-- include js/controls.js -->
+      <!-- include js/network.js -->
+
+      <!-- include js/registers.js -->
+
+      <!-- include js/devices.js -->
+      <!-- include js/monitor.js -->
+      <!-- include js/validation.js -->
+
+      <!-- include js/http-output.js -->
+      <!-- include js/settings.js -->
+      <!-- include js/charts.js -->
+      <!-- include js/hardware.js -->
+      <!-- include js/status.js -->
+      <!-- include js/firmware.js -->
+      <!-- include js/app.js -->
+    </script>
+  </body>
+</html>

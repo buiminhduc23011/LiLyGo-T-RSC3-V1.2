@@ -1,0 +1,374 @@
+/* Form Fields */
+label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 450;
+  color: var(--ink-2);
+}
+.fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px 10px;
+}
+.full {
+  grid-column: 1 / -1;
+}
+fieldset {
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  border: none;
+}
+/* MODBUS DEVICES TAB (Master-Detail Engineering Grid) */
+.mb-bar {
+  flex: none;
+  padding: 7px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  background: var(--panel);
+}
+.mb-bar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.mb-bar-left label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.mb-bar-left input,
+.mb-bar-left select {
+  width: auto;
+  min-width: 82px;
+  max-width: 145px;
+  min-height: 28px;
+  padding: 2px 7px;
+}
+#count {
+  font-size: 12.5px;
+  font-weight: 450;
+  color: var(--ink-2);
+  margin: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.mb-split {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 276px minmax(0, 1fr);
+  gap: 10px;
+}
+.mb-master {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+}
+.dev-list {
+  border-bottom: 1px solid var(--line-soft);
+  max-height: 156px;
+  overflow-y: auto;
+}
+.dev-list:empty {
+  display: none;
+}
+.dev-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 12px;
+  border: 0;
+  border-left: 3px solid transparent;
+  border-bottom: 1px solid var(--line-soft);
+  border-radius: 0;
+  background: #fff;
+  text-align: left;
+  font-size: 12.5px;
+}
+.dev-item:last-child {
+  border-bottom: 0;
+}
+.dev-item.active {
+  background: var(--blue-bg);
+  border-left-color: var(--blue);
+  color: var(--blue-dk);
+}
+.dev-item strong {
+  font-weight: 500;
+}
+.dev-item small {
+  font-size: 11.5px;
+}
+#noDevices {
+  padding: 14px 12px;
+}
+#deviceForm {
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#deviceForm .fields {
+  gap: 8px;
+}
+#plcHint {
+  font-size: 11.5px;
+  padding: 6px 8px;
+  background: var(--sub);
+  border: 1px solid var(--line-soft);
+  border-left: 2px solid var(--blue);
+}
+@media (max-width: 1023px) {
+  .mb-master { min-width: 0; }
+  .mb-split { grid-auto-rows: max-content; }
+}
+.mb-detail {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+#registerEditor {
+  flex: 1 1 auto;
+  min-height: 180px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+.reg-sub {
+  padding: 5px 12px;
+  background: #fcfdfe;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+#empty {
+  padding: 10px 12px;
+}
+/* Sharp Dropdown Bulk Panel */
+#registerEditor .p-head { position: relative; }
+#deviceList { padding-right: 24px; text-overflow: ellipsis; }
+.bulk {
+  position: static;
+  display: inline-block;
+}
+.bulk summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 3px 9px;
+  border-radius: 2px;
+  border: 1px solid #adb6c0;
+  background: #fff;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+}
+.bulk summary::-webkit-details-marker {
+  display: none;
+}
+.bulk summary::after {
+  content: "▾";
+  font-size: 10px;
+  color: var(--muted);
+}
+.bulk[open] summary {
+  border-color: var(--blue);
+  background: var(--blue-bg);
+  color: var(--blue);
+}
+.bulk-panel {
+  position: absolute;
+  left: 0;
+  top: 100%;
+  width: min(480px, 100%);
+  max-height: 45vh;
+  overflow: auto;
+  background: var(--panel);
+  border: 1px solid #8c98a4;
+  border-top: 2px solid var(--blue);
+  border-radius: 2px;
+  padding: 12px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+  z-index: 25;
+}
+.bulk-panel p {
+  margin: 8px 0 10px;
+}
+/* Spreadsheet-Style Engineering Data Tables */
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: #fff;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  white-space: nowrap;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #475569;
+  background: #eef1f5;
+  font-weight: 550;
+  border-bottom: 1px solid var(--line);
+  border-right: 1px solid var(--line-soft);
+  padding: 6px 8px;
+}
+th:last-child {
+  border-right: 0;
+}
+td {
+  border-bottom: 1px solid var(--line-soft);
+  border-right: 1px solid #edf0f3;
+  padding: 5px 8px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+td:last-child {
+  border-right: 0;
+}
+tbody tr:hover {
+  background: #f5f9ff;
+}
+/* Flush Cell Editors inside #points (Like TIA Portal / Modbus Poll) */
+#points td {
+  padding: 0;
+}
+#points td input,
+#points td select {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 4px 7px;
+  height: 29px;
+  min-height: 29px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  min-width: 54px;
+  width: 100%;
+}
+#points td select {
+  min-width: 74px;
+}
+#points td input[data-k="key"] {
+  min-width: 106px;
+  font-weight: 500;
+}
+#points td input[data-k="scale"],
+#points td input[data-k="bias"] {
+  min-width: 58px;
+}
+#points td select[data-k="type"] {
+  min-width: 114px;
+}
+#points td input[data-k="size"] {
+  min-width: 58px;
+}
+#points td input:hover:not(:disabled),
+#points td select:hover:not(:disabled) {
+  background: #f0f6ff;
+}
+#points td input:focus,
+#points td select:focus {
+  background: #fff;
+  box-shadow: inset 0 0 0 2px var(--blue);
+}
+#points td input:disabled,
+#points td select:disabled {
+  background: #f4f6f8;
+  color: #9aa5b1;
+}
+#points td button {
+  width: 100%;
+  height: 29px;
+  min-height: 29px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 0;
+  font-size: 11.5px;
+  color: var(--bad);
+  background: transparent;
+}
+#points td button:hover {
+  background: var(--bad-bg);
+}
+#points {
+  table-layout: fixed;
+  min-width: 810px;
+}
+#points th:first-child { width: 14%; }
+#points th:nth-child(2) { width: 13%; }
+#points th:nth-child(3) { width: 11%; }
+#points th:nth-child(4) { width: 9%; }
+#points th:nth-child(6) { width: 12%; }
+#points th:nth-child(7) { width: 10%; }
+#points th:last-child { width: 54px; }
+#registerEditor .scroll { container-type: inline-size; }
+@container (max-width: 1020px) {
+  #points th { font-size: 10.5px; padding-inline: 4px; letter-spacing: 0; }
+  #points th:first-child { width: 12%; }
+  #points th:nth-child(2) { width: 11%; }
+  #points th:nth-child(4) { width: 10%; }
+  #points th:nth-child(7) { width: 11%; }
+  #points th:last-child { width: 42px; }
+  #points td :is(input, select)[data-k] {
+    min-width: 0;
+    font-size: 12px;
+    padding-inline: 3px;
+  }
+  #points td { font-size: 12px; }
+  #points td button { padding-inline: 2px; }
+  #points tr td:nth-child(3) { padding-inline: 4px; }
+  #points tr > :first-child { position: sticky; left: 0; z-index: 1; }
+  #points td:first-child { background: white; box-shadow: 1px 0 var(--line); }
+  #points tr > th:first-child { z-index: 3; }
+}
+#points td:nth-child(2), #points td:nth-child(3) {
+  padding: 4px 8px;
+  background: #f3f8fd;
+}
+#points td:nth-child(2) {
+  font-weight: 550;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+.st-ok {
+  color: var(--ok);
+  font-weight: 500;
+}
+.st-bad {
+  color: var(--bad);
+  font-weight: 500;
+}
+.st-wait {
+  color: var(--wait);
+  font-weight: 500;
+}

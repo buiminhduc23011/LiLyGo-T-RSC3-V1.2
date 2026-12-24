@@ -2,8 +2,8 @@
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_timer.h"
-#include "esp_chip_info.h"
-#include "esp_clk_tree.h"
+#include "config/parse.h"
+#include "http/status.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_wifi.h"
@@ -12,11 +12,16 @@
 #include "lwip/sockets.h"
 #include "nvs_flash.h"
 #include "cJSON.h"
-#include "plc.h"
-#include "http_output.h"
-#include "firmware.h"
+#include "plc/plc.h"
+#include "http/http_output.h"
+#include "http/firmware.h"
+#include "http/auth.h"
 #include "esp_app_desc.h"
-#include "indicator.h"
+#include "hardware/indicator.h"
+#include "hardware/hardware.h"
+#if BOARD_ETH
+#include "esp_eth.h"
+#endif
 #include "secrets.h"
 
 #define TAG "RSC3"
@@ -31,23 +36,45 @@ static char hostname[32];
 static atomic_bool retry, restarting, ap_on, scanning, firmware_ready;
 static esp_netif_t *sta;
 static unsigned direct_ip;
+static atomic_uint wifi_ip, ethernet_ip;
+
+static void update_link(void) {
+    unsigned wired=ethernet_ip;
+    lan_ip=wired ? wired : wifi_ip;
+}
 static RTC_NOINIT_ATTR uint32_t provision;
 extern const char logo[] asm("_binary_logo_svg_start");
 extern const char page[] asm("_binary_index_html_start");
 
 static void events(void *ctx, esp_event_base_t base, int32_t id, void *data) {
+#if BOARD_ETH
+    if (base==IP_EVENT && id==IP_EVENT_ETH_GOT_IP) {
+        ethernet_ip=((ip_event_got_ip_t *)data)->ip_info.ip.addr;
+        update_link();
+        return;
+    }
+    if ((base==IP_EVENT && id==IP_EVENT_ETH_LOST_IP) ||
+        (base==ETH_EVENT && id==ETHERNET_EVENT_DISCONNECTED)) {
+        ethernet_ip=0;
+        update_link();
+        return;
+    }
+#endif
     if (config.network.mode == NET_DIRECT) return;
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
-        lan_ip = 0;
+        wifi_ip=0;
+        update_link();
         retry = true;
         ESP_LOGW(TAG,"STA disconnected, reason %d", ((wifi_event_sta_disconnected_t*)data)->reason);
     } else if (base == IP_EVENT && id == IP_EVENT_STA_LOST_IP) {
-        lan_ip = 0;
+        wifi_ip=0;
+        update_link();
         esp_wifi_disconnect();
         retry = true;
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *ev = data;
-        lan_ip = ev->ip_info.ip.addr;
+        wifi_ip=ev->ip_info.ip.addr;
+        update_link();
         retry = false;
         ESP_LOGI(TAG,"LAN http://" IPSTR "/", IP2STR(&ev->ip_info.ip));
     }
@@ -110,66 +137,6 @@ static void wifi_start(void) {
     if (ap_on) ESP_LOGI(TAG,"Setup %s http://192.168.4.1/",hotspot);
 }
 
-static bool number(cJSON *obj, const char *name, int *out, bool optional) {
-    cJSON *v = cJSON_GetObjectItemCaseSensitive(obj,name);
-    if (!v && optional) return true;
-    if (!cJSON_IsNumber(v) || v->valuedouble != v->valueint) return false;
-    *out = v->valueint;
-    return true;
-}
-
-static bool read_ip(cJSON *obj, const char *key, char out[16]) {
-    const char *s=cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(obj,key));
-    if (!s || strlen(s)>15) return false;
-    strcpy(out,s);
-    return true;
-}
-
-static bool parse(cJSON *root, config_t *next) {
-    if (!cJSON_IsObject(root)) return false;
-    char *ssid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root,"ssid"));
-    char *pass = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root,"password"));
-    if (!ssid || !pass || strlen(ssid)>32 || strlen(pass)>63) return false;
-    if (!ssid[0]) {
-        memset(next->password,0,sizeof(next->password));
-    } else if (pass[0]) {
-        if (strlen(pass)<8) return false;
-        memset(next->password,0,sizeof(next->password));
-        strcpy(next->password,pass);
-    } else if (strcmp(config.ssid,ssid)) return false;
-    strcpy(next->ssid,ssid);
-    cJSON *net=cJSON_GetObjectItemCaseSensitive(root,"network");
-    network_t *n=&next->network;
-    if (net) {
-        memset(n,0,sizeof(*n));
-        if (!number(net,"mode",&n->mode,false) || !number(net,"keepAp",&n->keep_ap,false)) return false;
-        if (n->mode==NET_STATIC && (!read_ip(net,"address",n->address) ||
-            !read_ip(net,"mask",n->mask) || !read_ip(net,"gateway",n->gateway) ||
-            !read_ip(net,"dns",n->dns) || !read_ip(net,"backup",n->backup))) return false;
-    } else if (!ssid[0]) memset(n,0,sizeof(*n));
-    if (!valid_network(n,ssid[0]!=0)) return false;
-    cJSON *ports = cJSON_GetObjectItemCaseSensitive(root,"ports");
-    if (!cJSON_IsArray(ports) || cJSON_GetArraySize(ports)!=2) return false;
-    for (int i=0;i<2;i++) {
-        settings_t *s=&next->ch[i];
-        cJSON *p=cJSON_GetArrayItem(ports,i);
-        if (!number(p,"mode",&s->mode,false)) return false;
-        if (!number(p,"port",&s->port,false)) return false;
-        if (!number(p,"baud",&s->baud,false)) return false;
-        if (!number(p,"parity",&s->parity,false)) return false;
-        if (!number(p,"stop",&s->stop,false)) return false;
-        if (!number(p,"bits",&s->bits,true)) return false;
-        if (!number(p,"idle",&s->idle,true)) return false;
-        if (!number(p,"response",&s->response,true)) return false;
-        if (!number(p,"readonly",&s->readonly,true)) return false;
-        if (!number(p,"first",&s->first,true)) return false;
-        if (!number(p,"last",&s->last,true)) return false;
-        if (!valid_port(s)) return false;
-    }
-    return next->ch[0].port != next->ch[1].port &&
-        plc_parse(cJSON_GetObjectItemCaseSensitive(root,"plc"),next);
-}
-
 static esp_err_t send_json(httpd_req_t *r, cJSON *root) {
     char *out=cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
@@ -217,143 +184,7 @@ static esp_err_t scan_networks(httpd_req_t *r) {
     return send_json(r,list);
 }
 
-// ESP32-C3 has one core. Sample independently of the browser and number of sessions.
-static atomic_int cpu_tenths = -1;
-
-static void sample_cpu(void) {
-    static int64_t previous;
-    static uint64_t last_idle;
-    int64_t now=esp_timer_get_time();
-    if (previous && now-previous<3000000) return;
-    uint64_t idle=ulTaskGetIdleRunTimeCounter();
-    if (previous) {
-        uint64_t elapsed=now-previous;
-        uint64_t rest=idle-last_idle;
-        uint64_t busy=rest>=elapsed ? 0 : elapsed-rest;
-        cpu_tenths=(int)((busy*1000+elapsed/2)/elapsed);
-    }
-    previous=now;
-    last_idle=idle;
-}
-
-static esp_err_t status(httpd_req_t *r) {
-    cJSON *root=cJSON_CreateObject();
-    esp_ip4_addr_t ip={.addr=lan_ip};
-    char str[16];
-    snprintf(str,sizeof(str),IPSTR,IP2STR(&ip));
-    cJSON_AddStringToObject(root,"ip",ip.addr ? str : "");
-    cJSON_AddNumberToObject(root,"heap",esp_get_free_heap_size());
-    esp_chip_info_t chip;
-    esp_chip_info(&chip);
-    cJSON_AddStringToObject(root,"cpuModel","ESP32-C3");
-    cJSON_AddNumberToObject(root,"cpuCores",chip.cores);
-    uint32_t hz;
-    if (esp_clk_tree_src_get_freq_hz(SOC_MOD_CLK_CPU,ESP_CLK_TREE_SRC_FREQ_PRECISION_CACHED,&hz)==ESP_OK)
-        cJSON_AddNumberToObject(root,"cpuMHz",hz/1000000);
-    int load=cpu_tenths;
-    if (load>=0) cJSON_AddNumberToObject(root,"cpuLoad",load/10.0);
-    else cJSON_AddNullToObject(root,"cpuLoad");
-    cJSON_AddNumberToObject(root,"scanRevision",scan_revision);
-    cJSON_AddItemToObject(root,"firmware",firmware_status());
-    cJSON_AddItemToObject(root,"httpOutput",http_output_status());
-    cJSON_AddItemToObject(root,"reading",plc_status());
-    cJSON_AddStringToObject(root,"ssid",config.ssid);
-    cJSON_AddStringToObject(root,"hostname",hostname);
-    cJSON_AddStringToObject(root,"device",hotspot);
-    cJSON_AddBoolToObject(root,"ap",ap_on);
-    network_t *n=&config.network;
-    cJSON *net=cJSON_AddObjectToObject(root,"network");
-    cJSON_AddNumberToObject(net,"mode",n->mode);
-    cJSON_AddNumberToObject(net,"keepAp",n->keep_ap);
-    cJSON_AddStringToObject(net,"address",n->address);
-    cJSON_AddStringToObject(net,"mask",n->mask);
-    cJSON_AddStringToObject(net,"gateway",n->gateway);
-    cJSON_AddStringToObject(net,"dns",n->dns);
-    cJSON_AddStringToObject(net,"backup",n->backup);
-    esp_netif_ip_info_t actual;
-    if (ip.addr && esp_netif_get_ip_info(sta,&actual)==ESP_OK) {
-        snprintf(str,sizeof(str),IPSTR,IP2STR(&actual.netmask));
-        cJSON_AddStringToObject(root,"mask",str);
-        snprintf(str,sizeof(str),IPSTR,IP2STR(&actual.gw));
-        cJSON_AddStringToObject(root,"gateway",str);
-    }
-    wifi_ap_record_t info;
-    if (ip.addr && esp_wifi_sta_get_ap_info(&info)==ESP_OK) {
-        cJSON_AddNumberToObject(root,"rssi",info.rssi);
-        cJSON_AddNumberToObject(root,"channel",info.primary);
-    }
-    uint8_t mac[6];
-    if (esp_wifi_get_mac(WIFI_IF_STA,mac)==ESP_OK) {
-        char addr[18];
-        snprintf(addr,sizeof(addr),MACSTR,MAC2STR(mac));
-        cJSON_AddStringToObject(root,"mac",addr);
-    }
-    cJSON_AddNumberToObject(root,"uptime",NOW/1000);
-    cJSON *ports=cJSON_AddArrayToObject(root,"ports");
-    for (int i=0;i<2;i++) {
-        bridge_t *b=&buses[i];
-        cJSON *p=cJSON_CreateObject();
-        cJSON_AddItemToArray(ports,p);
-        cJSON_AddNumberToObject(p,"mode",b->cfg.mode);
-        cJSON_AddNumberToObject(p,"port",b->cfg.port);
-        cJSON_AddNumberToObject(p,"baud",b->cfg.baud);
-        cJSON_AddNumberToObject(p,"parity",b->cfg.parity);
-        cJSON_AddNumberToObject(p,"stop",b->cfg.stop);
-        cJSON_AddNumberToObject(p,"rx",b->rx);
-        cJSON_AddNumberToObject(p,"tx",b->tx);
-        cJSON_AddNumberToObject(p,"errors",b->errors);
-        cJSON_AddNumberToObject(p,"bits",b->cfg.bits);
-        cJSON_AddNumberToObject(p,"idle",b->cfg.idle);
-        cJSON_AddNumberToObject(p,"response",b->cfg.response);
-        cJSON_AddNumberToObject(p,"readonly",b->cfg.readonly);
-        cJSON_AddNumberToObject(p,"first",b->cfg.first);
-        cJSON_AddNumberToObject(p,"last",b->cfg.last);
-        cJSON_AddNumberToObject(p,"timeouts",b->timeouts);
-        cJSON_AddNumberToObject(p,"rejected",b->rejected);
-        esp_ip4_addr_t peer={.addr=b->peer};
-        snprintf(str,sizeof(str),IPSTR,IP2STR(&peer));
-        cJSON_AddStringToObject(p,"peer",peer.addr ? str : "");
-        cJSON_AddBoolToObject(p,"active",peer.addr != 0);
-        cJSON_AddBoolToObject(p,"ready",b->ready);
-    }
-    // Serialize rows in bounded chunks instead of building a 1280-node JSON tree.
-    cJSON_AddItemToObject(root,"plc",plc_settings(&config.plc));
-    char *base=cJSON_PrintUnformatted(root);
-    cJSON_Delete(root);
-    if (!base) return httpd_resp_send_500(r);
-    size_t len=strlen(base);
-    if (len<3 || strcmp(base+len-2,"}}")) {
-        free(base);
-        return httpd_resp_send_500(r);
-    }
-    httpd_resp_set_type(r,"application/json");
-    esp_err_t rc=httpd_resp_send_chunk(r,base,len-2);
-    free(base);
-    if (rc!=ESP_OK) return rc;
-    char chunk[1450]=",\"points\":[";
-    int used=strlen(chunk);
-    for (int i=0;i<config.plc.count;i++) {
-        const point_t *p=config.plc.points+i;
-        if (sizeof(chunk)-used<260) {
-            if (httpd_resp_send_chunk(r,chunk,used)!=ESP_OK) return ESP_FAIL;
-            used=0;
-        }
-        // Keys are validated as ASCII identifiers before storage.
-        int written=snprintf(chunk+used,sizeof(chunk)-used,
-            "%s{\"key\":\"%s\",\"owner\":%u,\"fc\":%u,\"offset\":%u,\"type\":%u,"
-            "\"order\":%u,\"scale\":%.9g,\"bias\":%.9g,\"size\":%u}",
-            i?",":"",p->key,p->owner,p->fc,p->offset,p->type,p->order,p->scale,p->bias,p->size);
-        if (written<0 || written>=sizeof(chunk)-used) return ESP_FAIL;
-        used+=written;
-    }
-    if (httpd_resp_send_chunk(r,chunk,used)!=ESP_OK ||
-        httpd_resp_sendstr_chunk(r,"]}}")!=ESP_OK) return ESP_FAIL;
-    return httpd_resp_send_chunk(r,NULL,0);
-}
-
 extern const char login_page[] asm("_binary_login_html_start");
-bool authenticated(httpd_req_t *req);
-esp_err_t session_request(httpd_req_t *req);
 
 static esp_err_t web(httpd_req_t *r) {
     char auth[96];
@@ -392,7 +223,14 @@ static esp_err_t web(httpd_req_t *r) {
         httpd_resp_sendstr(r,"Login required");
         return r->method==HTTP_POST ? ESP_FAIL : ESP_OK;
     }
-    if (r->method == HTTP_GET) return status(r);
+    if (r->method == HTTP_GET) {
+        const gateway_status_t state={
+            .config=&config, .buses=buses, .hostname=hostname, .hotspot=hotspot,
+            .sta=sta, .wifi_ip=wifi_ip, .ethernet_ip=ethernet_ip,
+            .scan_revision=scan_revision, .ap_on=ap_on
+        };
+        return send_status(r,&state);
+    }
     static char body[18432]; // Serialized by the HTTP server task.
     if (restarting || !r->content_len ||
         httpd_req_get_hdr_value_str(r,"X-RSC3",auth,sizeof(auth))!=ESP_OK || strcmp(auth,"1"))
@@ -422,6 +260,14 @@ static esp_err_t web(httpd_req_t *r) {
     if (!strcmp(r->uri,"/scan")) return scan_networks(r);
     body[n]=0;
     cJSON *root=cJSON_ParseWithOpts(body,NULL,true);
+    if (!strcmp(r->uri,"/io")) {
+        bool ok=hardware_apply(root);
+        cJSON_Delete(root);
+        if (!ok) return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"Invalid or stale I/O request");
+        cJSON *reply=cJSON_CreateObject();
+        hardware_status(reply);
+        return send_json(r,reply);
+    }
     if (!strcmp(r->uri,"/http-output")) {
         bool saved=http_output_save(root,storage);
         cJSON_Delete(root);
@@ -432,7 +278,7 @@ static esp_err_t web(httpd_req_t *r) {
     bool scan_only=!strcmp(r->uri,"/modbus");
     bool valid=scan_only ?
         cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(root,"revision"))==scan_revision &&
-        plc_parse_scan(root,&next) : parse(root,&next);
+        plc_parse_scan(root,&next) : parse_settings(root,&next);
     cJSON_Delete(root);
     if (!valid) return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"Invalid settings");
     if (scan_only && !memcmp(&config.plc,&next.plc,sizeof(plc_t)))
@@ -501,7 +347,7 @@ static void web_start(void) {
     cfg.stack_size=12288;
     cfg.lru_purge_enable=true;
     cfg.max_open_sockets=5;
-    cfg.max_uri_handlers=12;
+    cfg.max_uri_handlers=13;
     ESP_ERROR_CHECK(httpd_start(&server,&cfg));
     httpd_uri_t endpoints[]={
         {.uri="/",.method=HTTP_GET,.handler=web},
@@ -515,6 +361,7 @@ static void web_start(void) {
         {.uri="/scan",.method=HTTP_POST,.handler=web},
         {.uri="/firmware",.method=HTTP_POST,.handler=web},
         {.uri="/modbus",.method=HTTP_POST,.handler=web},
+        {.uri="/io",.method=HTTP_POST,.handler=web},
         {.uri="/save",.method=HTTP_POST,.handler=web}
     };
     for (size_t i=0;i<sizeof(endpoints)/sizeof(endpoints[0]);i++) ESP_ERROR_CHECK(httpd_register_uri_handler(server,&endpoints[i]));
@@ -537,11 +384,24 @@ void app_main(void) {
         static const config_t defaults={.plc=PLC_DEFAULTS,.ch={PORT_DEFAULTS(4001),PORT_DEFAULTS(4002)}};
         config=defaults;
     }
+    // Keep network and PLC data when a board revision no longer exposes an RTU bus.
+    for (int i=0;i<2;i++) if (serial_hw[i].uart<0) {
+        config.ch[i].mode=0;
+        for (int j=0;j<config.plc.device_count;j++)
+            if (serial_index(config.plc.devices[j].source)==i) config.plc.enabled=0;
+    }
     ESP_LOGI(TAG,"Network mode %d, configured %d, port modes %d/%d",
              config.network.mode,config.ssid[0]!=0,config.ch[0].mode,config.ch[1].mode);
+    hardware_init(storage);
     wifi_start();
+#if BOARD_ETH
+    ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT,IP_EVENT_ETH_GOT_IP,events,NULL));
+    ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT,IP_EVENT_ETH_LOST_IP,events,NULL));
+    ESP_ERROR_CHECK(esp_event_handler_register(ETH_EVENT,ETHERNET_EVENT_DISCONNECTED,events,NULL));
+    ethernet_start();
+#endif
     for (int i=0;i<2;i++) {
-        buses[i].id=i;
+        buses[i].slot=i;
         buses[i].direct_ip=direct_ip;
         buses[i].cfg=config.ch[i];
         start_bridge(&buses[i]);
@@ -560,7 +420,7 @@ void app_main(void) {
         }
         sample_cpu();
         int64_t now=NOW;
-        held=gpio_get_level(2) ? 0 : held+1;
+        held=BOARD_KEY<0 || gpio_get_level(BOARD_KEY) ? 0 : held+1;
         if (held>=120) {
             static config_t reset;
             reset=config;
@@ -571,7 +431,7 @@ void app_main(void) {
             ESP_ERROR_CHECK(nvs_commit(storage));
             esp_restart();
         }
-        if (lan_ip) {
+        if (wifi_ip || (ethernet_ip && config.network.mode!=NET_DIRECT)) {
             disconnected=now;
             if (!connected) connected=now;
             if (!config.network.keep_ap && ap_on && now-connected>=90000 && esp_wifi_set_mode(WIFI_MODE_STA)==ESP_OK) ap_on=false;
@@ -581,11 +441,11 @@ void app_main(void) {
                 ap_on=true;
                 ESP_LOGI(TAG,"Fallback %s http://192.168.4.1/",hotspot);
             }
-            if (retry && !scanning && now>=attempt) {
-                retry=false;
-                if (esp_wifi_connect()!=ESP_OK) retry=true;
-                attempt=now+6000;
-            }
+        }
+        if (!wifi_ip && retry && !scanning && now>=attempt) {
+            retry=false;
+            if (esp_wifi_connect()!=ESP_OK) retry=true;
+            attempt=now+6000;
         }
         unsigned count=buses[0].rx+buses[1].rx+buses[0].tx+buses[1].tx;
         int phase=now/50%60;
